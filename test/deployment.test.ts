@@ -69,7 +69,11 @@ describe("deployment profile", () => {
     expect(manifest.stable.evmVerifier).toMatch(/^0x[0-9a-fA-F]{40}$/);
     expect(manifest.stable.starknetSepolia).toMatch(/^0x[0-9a-fA-F]+$/);
     expect(manifest.stable.solanaProgramId).toBe(
-      "MoLF3pgVA9MENSuEujxNNSMaTo71aLyewaH5nrWfUZs",
+      "MoLFzbM2hpKDGRmsbvB4vLdrNLHyZU8TkXQ1izbbtmB",
+    );
+    expect(manifest.stable.evmVerifier).toBe("0xae75409cb23EB85023d23A7AE37B322e53B9d485");
+    expect(manifest.stable.starknetSepolia).toBe(
+      "0x0134f5bf69aac953b62b3589f87f771c723f310c3c367af7cf1c86b048b764b4",
     );
     expect(manifest.stable.gatewayUrl).toContain("gateway.molpha.io");
     expect(manifest.dev.solanaProgramId).toBe(

@@ -84,7 +84,7 @@ Defaults are baked at publish time from `config/deployments.json` (`MOLPHA_SDK_P
 
 | npm dist-tag | Profile | Default gateway | Solana program | EVM / Starknet |
 |---|---|---|---|---|
-| `latest` | `stable` | `https://gateway.molpha.io/` | `MoLF3pgVA9MENSuEujxNNSMaTo71aLyewaH5nrWfUZs` | Documented CREATE2 / Sepolia addresses |
+| `latest` | `stable` | `https://gateway.molpha.io/` | `MoLFzbM2hpKDGRmsbvB4vLdrNLHyZU8TkXQ1izbbtmB` | EVM `0xae75409cb23EB85023d23A7AE37B322e53B9d485`; Starknet Sepolia `0x0134f5bf69aac953b62b3589f87f771c723f310c3c367af7cf1c86b048b764b4` |
 | `dev` | `dev` | `https://dev-gateway.molpha.io/` | `dzemhcTeUnUEhDcyUssWP8GfcMCYwKezVg4U1hvdEJe` | Provisional until redeploy (`MOLPHA_DEV_VERIFIERS_PROVISIONAL`); falls back to stable addresses |
 
 Inspect the active profile via `MOLPHA_SDK_PROFILE` and `MOLPHA_DEV_VERIFIERS_PROVISIONAL`. Local builds: `MOLPHA_SDK_PROFILE=stable pnpm build` or `MOLPHA_SDK_PROFILE=dev pnpm build` (default `dev`).
@@ -680,7 +680,8 @@ The SDK ships deployed testnet verifier addresses and framework-agnostic tuple b
 ### Deployed verifier address
 
 The verifier is deployed with CREATE2 so the contract address is the same on every
-supported EVM chain.
+supported EVM chain. In the `stable` profile it is `0xae75409cb23EB85023d23A7AE37B322e53B9d485`
+on Sepolia (11155111), Arbitrum Sepolia (421614), Base Sepolia (84532) and Avalanche Fuji (43113).
 
 ```ts
 import { MOLPHA_VERIFIER_ADDRESS } from "@molpha/sdk";
@@ -688,7 +689,7 @@ import { MOLPHA_VERIFIER_ADDRESS } from "@molpha/sdk";
 const address = MOLPHA_VERIFIER_ADDRESS;
 ```
 
-Supported network ids (selection helpers only): `evm-sepolia`, `arbitrum-sepolia`, `avalanche-fuji`, `bsc-testnet`.
+Supported network ids (selection helpers only): `evm-sepolia`, `arbitrum-sepolia`, `base-sepolia`, `avalanche-fuji`.
 
 ### Build verifier arguments
 
@@ -1019,6 +1020,8 @@ import { MOLPHA_IDL, MOLPHA_PROGRAM_ADDRESS } from "@molpha/sdk";
 Override `idl` and `programId` when targeting another deployment.
 
 The `dev` profile's IDL is `anchor idl build -p molpha` output for `molpha-solana-program` `333b5c9` ("registry update (#67)"): provider signers, stable registry slots and signing keys held in the registry records.
+
+The `stable` profile's IDL is the IDL stored on-chain for the main-release program `MoLFzbM2hpKDGRmsbvB4vLdrNLHyZU8TkXQ1izbbtmB` (devnet). It is the same program build as `dev`; only the program address differs.
 
 Keep the vendored IDL aligned with the deployed program. Mismatched IDL/program versions can produce invalid account derivations, decoding errors, or failed instruction simulation.
 
