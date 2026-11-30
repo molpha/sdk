@@ -77,7 +77,7 @@ const EVM_FIXTURE_CALLDATA = [
 describe("Molpha Starknet verifier addresses", () => {
   it("exports the expected deployed addresses", () => {
     expect(MOLPHA_VERIFIER_STARKNET_SEPOLIA).toBe(
-      "0x032b9f47f12189668b94a5d62fb7d60f968ed0dbaf22090649d1d7a91d79cc38",
+      "0x0134f5bf69aac953b62b3589f87f771c723f310c3c367af7cf1c86b048b764b4",
     );
   });
 
