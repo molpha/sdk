@@ -681,7 +681,8 @@ The SDK ships deployed testnet verifier addresses and framework-agnostic tuple b
 
 The verifier is deployed with CREATE2 so the contract address is the same on every
 supported EVM chain. In the `stable` profile it is `0xae75409cb23EB85023d23A7AE37B322e53B9d485`
-on Sepolia (11155111), Arbitrum Sepolia (421614), Base Sepolia (84532) and Avalanche Fuji (43113).
+on Sepolia (11155111), Arbitrum Sepolia (421614), Base Sepolia (84532), Avalanche Fuji (43113)
+and BNB Smart Chain testnet (97).
 
 ```ts
 import { MOLPHA_VERIFIER_ADDRESS } from "@molpha/sdk";
@@ -689,7 +690,7 @@ import { MOLPHA_VERIFIER_ADDRESS } from "@molpha/sdk";
 const address = MOLPHA_VERIFIER_ADDRESS;
 ```
 
-Supported network ids (selection helpers only): `evm-sepolia`, `arbitrum-sepolia`, `base-sepolia`, `avalanche-fuji`.
+Supported network ids (selection helpers only): `evm-sepolia`, `arbitrum-sepolia`, `base-sepolia`, `avalanche-fuji`, `bsc-testnet`.
 
 ### Build verifier arguments
 
