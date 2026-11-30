@@ -18,7 +18,7 @@ jobs:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     env:
-      # Bake gateway.molpha.io + Brebeneskul program/IDL + documented verifier addresses.
+      # Bake gateway.molpha.io + main-release program MoLFzbM…/IDL + its EVM/Starknet verifiers.
       MOLPHA_SDK_PROFILE: stable
     steps:
       - name: Checkout

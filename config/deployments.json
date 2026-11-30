@@ -2,9 +2,9 @@
   "$comment": "Build-time deployment profiles for @molpha/sdk. Selected by MOLPHA_SDK_PROFILE (stable | dev). Scripts copy the matching IDL and generate src/deployment.generated.ts.",
   "stable": {
     "gatewayUrl": "https://gateway.molpha.io/",
-    "solanaProgramId": "MoLF3pgVA9MENSuEujxNNSMaTo71aLyewaH5nrWfUZs",
-    "evmVerifier": "0xA6e49A3A1caf3E110cC04765B934C8FF118C2568",
-    "starknetSepolia": "0x032b9f47f12189668b94a5d62fb7d60f968ed0dbaf22090649d1d7a91d79cc38"
+    "solanaProgramId": "MoLFzbM2hpKDGRmsbvB4vLdrNLHyZU8TkXQ1izbbtmB",
+    "evmVerifier": "0xae75409cb23EB85023d23A7AE37B322e53B9d485",
+    "starknetSepolia": "0x0134f5bf69aac953b62b3589f87f771c723f310c3c367af7cf1c86b048b764b4"
   },
   "dev": {
     "gatewayUrl": "https://dev-gateway.molpha.io/",
