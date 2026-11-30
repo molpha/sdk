@@ -10,9 +10,9 @@
 export { MOLPHA_VERIFIER_ADDRESS } from "../deployment.generated.js";
 
 /**
- * Supported EVM testnet identifiers (chain selection only): the chains where the stable verifier
- * has nodes registered — Sepolia (11155111), Arbitrum Sepolia (421614), Base Sepolia (84532) and
- * Avalanche Fuji (43113).
+ * Supported EVM testnet identifiers (chain selection only): the chains where the stable verifier is
+ * deployed — Sepolia (11155111), Arbitrum Sepolia (421614), Base Sepolia (84532), Avalanche Fuji
+ * (43113) and BNB Smart Chain testnet (97).
  */
 export type MolphaEvmNetwork =
-  "evm-sepolia" | "arbitrum-sepolia" | "base-sepolia" | "avalanche-fuji";
+  "evm-sepolia" | "arbitrum-sepolia" | "base-sepolia" | "avalanche-fuji" | "bsc-testnet";
