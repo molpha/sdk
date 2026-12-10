@@ -964,49 +964,40 @@ Solana verification finalizes feed state via `submit_attestation`. EVM and Stark
 
 ## Molpha Data
 
-`@molpha/sdk/data` is a browser-safe client (`@noble/hashes` only) for Molpha Data, the catalog of on-chain
-data templates: token supply, pool prices, LST rates, lending rates and health factors, and more. The service
-expands a template into a source, reads it unsigned, or has it signed through the gateway with your own session,
-RequestAuth or x402 payment.
+`@molpha/sdk/data` is a browser-safe client (`@noble/hashes` only) for Molpha Data on the gateway (`/v1/data`):
+the catalog of data templates (token supply, pool prices, reference rates, LST and lending rates, and more), the
+chains they read, deriving a template's source, a status-only dry-run, and a template's signed value. There is no
+unsigned read: a value comes from a signed round, paid by a gateway session or by x402.
 
 ```ts
-import { MolphaDataClient, decodePayload, toAttestation } from "@molpha/sdk/data";
+import { MolphaDataClient } from "@molpha/sdk/data";
 
-const data = new MolphaDataClient(); // https://data.molpha.io
+const data = new MolphaDataClient(); // this SDK build's gateway; { baseUrl } for another
 
-// Unsigned: the service's own read, for deciding.
-const price = await data.read({
-  template: "dex.pool.price",
-  params: { chain: "ethereum", pool: "0x88e6a0c2ddd26feeb64f039a2c41296fcb3f5640" },
-});
-console.log(price.data.value, price.facts?.quote);
+const templates = await data.catalog({ chain: "ethereum" });
+const request = { template: "fx.reference", params: { publisher: "ecb", currency: "USD" } };
 
-// Signed with a gateway session: the same template, threshold-signed, with verifier arguments.
-const signed = await data.readSigned(
-  { template: "lst.rate", params: { chain: "ethereum", token: "0x7f39c581f595b53c5cb19bd0b3f8da6c935e2ca0" } },
-  { bearer: sessionToken },
-);
-signed.verifierArgs?.evm.calldata; // for a raw eth_call to a verifier
-const attestation = toAttestation(signed); // for sdk.solana.submitAttestation
+// Free: the source and its sourceId, and whether it runs on a node now (never the value).
+const { sourceId, parsed } = await data.derive(request);
+const { dryRun } = await data.dryRun(request);
+
+// Signed with a gateway session (a subscription round): GET /v1/data/fx/reference.
+const { attestation } = await data.readSigned(request, { bearer: sessionToken }, { signatures: 3 });
+attestation.value; // "1.088", rendered from the signed bytes
+// sdk.solana.submitAttestation(...), or the EVM and Starknet builders in @molpha/sdk/evm and /starknet.
 ```
 
-Every source the service returns is re-hashed with this SDK and refused when it does not match its `sourceId`; a
-signed envelope must sign that source and value, and its EVM and Starknet calldata must be what this SDK builds
-(`DataIntegrityError` otherwise). It does not verify the aggregate signature: a verifier contract, or Solana's
-`submit_attestation`, does.
+Every source the gateway returns is re-hashed with this SDK and refused when it does not match its `sourceId`; a
+signed value must be for that source and the quorum asked for (`DataIntegrityError` otherwise). The aggregate
+signature is not checked here: a verifier contract, or Solana's `submit_attestation`, does.
 
-To sign with RequestAuth, derive first and sign the digest with the consumer key:
+To pay with x402 instead, `readSigned(request, { x402: true })` throws a `MolphaDataError` with status 402 and the
+quote in `detail.paymentRequired`; pay it and call again with `{ payment: paymentSignature }`. The settlement
+receipt comes back as `paymentReceipt`. A raw source (not a template) has no value route: derive or parse it and
+send it with `sdk.requestSignedData({ source: parsed, ... })`, which also takes RequestAuth.
 
-```ts
-const { sourceId, parsed } = await data.derive({ template: "token.supply", params: { chain: "solana", token: mint } });
-const digest = requestAuthDigest({ programId, gatewayPda, sourceId, signatures: 3, authTimestamp: nowSeconds });
-// ... sign `digest` (Ed25519), then data.readSigned(request, { requestAuth: { consumerAuthority, authSig, authTimestamp } })
-// or skip the service and send `parsed` to the gateway with sdk.requestSignedData({ source: parsed, ... }).
-```
-
-Snapshots (`token.snapshot`, `dex.pool.snapshot`, `data.snapshot(...)`) sign `keccak256(payload)`; the envelope's
-`fields` are the service's decoding, and `decodePayload(env.layout, env.payload)` repeats it locally after
-`checkEnvelope` has checked the hash.
+A `keccak256` output (a snapshot) signs the hash of a payload: `decodePayload(derived.layout, attestation.valuePreimage)`
+splits it into fields after the SDK has checked that it hashes to the signed value.
 
 ## IDL vendoring
 
