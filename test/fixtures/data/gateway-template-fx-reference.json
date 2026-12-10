@@ -1,0 +1,51 @@
+{
+ "id": "fx.reference",
+ "version": 1,
+ "class": "Reference data \u00b7 central bank exchange rates",
+ "title": "Central bank reference exchange rate",
+ "summary": "A central bank's published exchange rate for one business day: the ECB's euro reference rates (about 16:00 CET) or the Bank of Canada's daily averages (by 16:30 ET).",
+ "kinds": [
+  "http"
+ ],
+ "params": [
+  {
+   "name": "publisher",
+   "type": "enum",
+   "required": true,
+   "enum": [
+    "ecb",
+    "boc"
+   ],
+   "doc": "ecb (rates per euro) or boc (Canadian dollars per unit)"
+  },
+  {
+   "name": "currency",
+   "type": "text",
+   "required": true,
+   "doc": "ISO 4217 code: with ecb, the currency quoted per 1 EUR; with boc, the currency priced in CAD"
+  },
+  {
+   "name": "date",
+   "type": "date",
+   "required": false,
+   "default": "latest",
+   "doc": "the business day (YYYY-MM-DD), or latest"
+  }
+ ],
+ "returns": "units of the quote currency per 1 unit of the base currency (facts base and quote), 10 decimals (uint256)",
+ "caveats": [
+  "Reference rates are mid rates for information, not tradable prices; the two publishers fix at different times and by different methods.",
+  "A day without a rate (a TARGET or Canadian holiday, a weekend) fails the read; latest signs the value without its date."
+ ],
+ "notices": [
+  "Source: European Central Bank (ECB Data Portal). Euro foreign exchange reference rates are published for information purposes only.",
+  "Source: Bank of Canada (Valet API), values as published. Bank of Canada exchange rates are indicative and not intended as the benchmark rate for executing foreign exchange trades."
+ ],
+ "example": {
+  "currency": "USD",
+  "date": "2026-11-10",
+  "publisher": "ecb"
+ },
+ "ref": "fx.reference@1",
+ "chains": []
+}

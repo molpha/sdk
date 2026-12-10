@@ -1,34 +1,36 @@
 /**
- * `data` — a browser-safe client for Molpha Data (`https://data.molpha.io`): the template catalog,
- * source derivation, unsigned reads, and signed reads that pass the caller's own authorization to the
- * gateway. `@noble` only: no Anchor, bn.js, `@solana/kit` or Node built-ins.
+ * `data` — a browser-safe client for Molpha Data on the gateway (`/v1/data`): the template catalog,
+ * the chains templates read, source derivation, a status-only dry-run, and a template's signed value.
+ * `@noble` only: no Anchor, bn.js, `@solana/kit` or Node built-ins.
  *
- * The service expands templates (decision D2); this client never does. It re-hashes every source the
- * service returns and refuses one whose canonical bytes do not hash to the `sourceId` it was given, so
- * a value is never shown for a source it does not belong to. For a signed read it also checks that the
- * attestation is for that source and value, and that the EVM and Starknet calldata the service built
- * are the bytes this SDK would build.
+ * The gateway expands templates; this client never does. It re-hashes every source the gateway
+ * returns and refuses one whose canonical bytes do not hash to the `sourceId` it was given. A signed
+ * value is checked to be for that source and the quorum asked for, and rendered from the signed bytes
+ * by the source's own output, never taken from the response's text.
  *
- * Signed reads can also go straight to the gateway with the derived source: `derive()` returns the
- * parsed source, which `MolphaSDK.requestSignedData` takes like any other.
+ * Molpha Data serves signed values only: there is no unsigned read. A raw source (not a template) is
+ * signed by `MolphaSDK.requestSignedData`, which takes `derive()`'s `parsed` source like any other.
  */
-import { keccak_256 } from "@noble/hashes/sha3.js";
 import { parseSource, type ParsedSource } from "../core/source.js";
-import { formatValue } from "../core/sourcebuild.js";
+import { bytesToHex } from "../core/encoding.js";
 import type { Attestation } from "../core/types.js";
-import { buildEvmVerifierArgs, encodeEvmVerifyCalldata } from "../evm/helpers.js";
-import { buildStarknetVerifierArgs, encodeStarknetVerifyCalldata } from "../starknet/helpers.js";
+import { DEFAULT_GATEWAY_ENDPOINT } from "../deployment.generated.js";
 import { hashRequestAuth } from "../gateway/auth.js";
+import { toResult, type GatewaySignedDataResponse } from "../gateway/result.js";
 
-export const MOLPHA_DATA_URL = "https://data.molpha.io";
+/** The gateway this SDK build points at; the data routes are under its `/v1/data`. */
+export const MOLPHA_DATA_URL = DEFAULT_GATEWAY_ENDPOINT.replace(/\/+$/, "");
+
+/** The quorum a template's signed value asks for when none is given: the gateway's default. */
+export const DEFAULT_DATA_SIGNATURES = 3;
 
 // ---------------------------------------------------------------------------------------------
-// Wire types (molpha-data openapi.json)
+// Wire types (the gateway's GET /v1/data/openapi.json)
 // ---------------------------------------------------------------------------------------------
 
 export interface TemplateParam {
   name: string;
-  /** chain, finality, address, uint, enum, addressList, bytes32, text */
+  /** chain, finality, address, uint, enum, addressList, bytes32, text, date */
   type: string;
   required?: boolean;
   default?: string;
@@ -45,14 +47,14 @@ export interface Template {
   title: string;
   summary: string;
   kinds: string[];
-  /** Served chains (CAIP-2) this template reads. */
+  /** This gateway's chains (CAIP-2) the template can read. */
   chains: string[];
   params: TemplateParam[];
   returns: string;
   caveats?: string[];
+  /** Attribution the data's publisher asks for. */
+  notices?: string[];
   example: Record<string, string>;
-  /** The typed shortcut, when there is one. */
-  path?: string;
 }
 
 export interface Finality {
@@ -79,19 +81,11 @@ export type DataRequest =
   | { template: string; params?: Record<string, string>; source?: never }
   | { source: object; template?: never; params?: never };
 
-export interface DerivedSource {
-  sourceId: string;
-  /** The canonical source document. */
-  source: object;
-  canonical: string;
-  mode: "exact" | "tolerance";
-  template?: string;
+/** A template with parameters: what has a signed value route. */
+export type TemplateRequest = {
+  template: string;
   params?: Record<string, string>;
-  chain?: string;
-  facts?: Record<string, string>;
-  /** The document parsed and re-hashed by this SDK; pass it to `MolphaSDK.requestSignedData`. */
-  parsed: ParsedSource;
-}
+};
 
 export interface PayloadField {
   name: string;
@@ -101,100 +95,54 @@ export interface PayloadField {
   decimals?: number;
 }
 
-export interface Envelope {
-  template: string | null;
-  params: Record<string, unknown> | null;
+export interface DerivedSource {
+  sourceId: string;
+  /** The canonical source document. */
+  source: object;
+  canonical: string;
   mode: "exact" | "tolerance";
-  data: { value: string; encoded: string; type: string; decimals: number | null };
-  facts: Record<string, string> | null;
-  source: { sourceId: string; config: object };
-  read: {
-    chain?: string;
-    timestampMs: number;
-    blocks: Record<string, number> | null;
-    finality?: string;
-    observedAt?: string;
-    inputs: unknown[] | null;
-    cached: boolean;
+  /** "id@version", for a template. */
+  template?: string;
+  params?: Record<string, string>;
+  chain?: string;
+  facts?: Record<string, string>;
+  /** How a keccak256 output's preimage (`Attestation.valuePreimage`) splits into fields: `decodePayload`. */
+  layout?: PayloadField[];
+  /** The document parsed and re-hashed by this SDK; pass it to `MolphaSDK.requestSignedData`. */
+  parsed: ParsedSource;
+}
+
+export interface DryRunInput {
+  name: string;
+  kind: string;
+  ok: boolean;
+  /** The block a chain input was pinned to. */
+  block?: number;
+  /** The upstream's HTTP status, when it refused. */
+  httpStatus?: number;
+  observedAtMs?: number;
+  durationMs: number;
+  /** The decoded fields' names and types, never their values. */
+  fields?: Record<string, string>[];
+  error?: string;
+}
+
+export interface DryRun extends DerivedSource {
+  /** Whether the source runs on a node now, and where it stops: never the value. */
+  dryRun: {
+    status: "ok" | "failed" | string;
+    inputs: DryRunInput[];
+    error?: { stage?: string; input?: string };
   };
-  signed: boolean;
-  attestation: {
-    value: string;
-    sourceId: string;
-    registryVersion: number;
-    signaturesRequired: number;
-    timestamp: number;
-  } | null;
-  signature: { signature: string; commitment: string; signersBitmap: string } | null;
-  verifierArgs: {
-    maxAge: number;
-    evm: { function: string; calldata: string };
-    starknet: { entrypoint: string; selector: string; calldata: string[] };
-    solana: {
-      programId?: string;
-      instruction: string;
-      data: string | null;
-      coalitionKey: { x: string; y: string } | null;
-      rawValue: string | null;
-      note?: string;
-    };
-  } | null;
-  payload: string | null;
-  paymentReceipt: string | null;
-  round: {
-    id: string;
-    path: "session" | "requestAuth" | "x402";
-    attempts: number;
-    fresh: boolean;
-    gateway: string;
-    check: { signature: "valid" | "invalid" | "unchecked"; reason?: string };
-  } | null;
-  layout?: PayloadField[] | unknown[];
-  /** Decoded from `payload` by the service: recomputed, not signed. */
-  fields?: Record<string, string>;
 }
 
-export interface SnapshotRead {
-  type: "call" | "storage" | "account";
-  to?: string;
-  sig?: string;
-  args?: string[];
-  data?: string;
-  length?: number;
-  address?: string;
-  slot?: string;
-  contract?: string;
-  selector?: string;
-  calldata?: string[];
-  felts?: number;
-  offset?: number;
-}
-
-export interface VerifyResult {
-  valid: boolean | null;
-  registryVersion: number;
-  signaturesRequired: number;
-  signerCount: number;
-  roundId: string;
-  payloadMatches?: boolean;
-  local: { signature: string; reason?: string };
-  chains: {
-    chain: string;
-    verifier: string;
-    success: boolean | null;
-    code: number | null;
-    reason?: string;
-    error?: string;
-    maxAge: number;
-    elapsedMs: number;
-  }[];
-}
-
-export interface BatchResult {
-  index: number;
-  status: number;
-  envelope?: Envelope;
-  error?: DataErrorBody;
+export interface SignedRead {
+  /** The template's source, derived and re-hashed by this SDK. */
+  derived: DerivedSource;
+  /** The signed value, for `submitAttestation` on Solana or the EVM and Starknet argument builders. */
+  attestation: Attestation;
+  /** x402: the gateway's `PAYMENT-RESPONSE` settlement receipt (base64), when the read was paid. */
+  paymentReceipt?: string;
 }
 
 export interface DataErrorBody {
@@ -202,14 +150,13 @@ export interface DataErrorBody {
   message: string;
   stage?: string;
   input?: string;
-  likelyDiverged?: boolean;
 }
 
 // ---------------------------------------------------------------------------------------------
 // Errors
 // ---------------------------------------------------------------------------------------------
 
-/** A refusal by the service (or, for 402, the gateway's x402 quote passed through). */
+/** A refusal by the gateway (for 402, its x402 quote). */
 export class MolphaDataError extends Error {
   constructor(
     readonly status: number,
@@ -218,7 +165,6 @@ export class MolphaDataError extends Error {
     readonly detail: {
       stage?: string;
       input?: string;
-      likelyDiverged?: boolean;
       /** Seconds, from Retry-After. */
       retryAfter?: number;
       /** x402: the gateway's PAYMENT-REQUIRED header (base64), to pay and resend. */
@@ -232,7 +178,7 @@ export class MolphaDataError extends Error {
   }
 }
 
-/** The service returned something that does not check out: never use the value. */
+/** The gateway returned something that does not check out: never use the value. */
 export class DataIntegrityError extends Error {
   constructor(message: string) {
     super(message);
@@ -241,7 +187,7 @@ export class DataIntegrityError extends Error {
 }
 
 // ---------------------------------------------------------------------------------------------
-// Checks
+// Helpers
 // ---------------------------------------------------------------------------------------------
 
 const hex = (b: Uint8Array): string =>
@@ -249,106 +195,23 @@ const hex = (b: Uint8Array): string =>
 
 function bytesOf(h: string): Uint8Array {
   const s = h.startsWith("0x") || h.startsWith("0X") ? h.slice(2) : h;
-  if (s.length % 2 !== 0 || !/^[0-9a-fA-F]*$/.test(s)) throw new DataIntegrityError(`not hex: ${h.slice(0, 20)}`);
+  if (s.length % 2 !== 0 || !/^[0-9a-fA-F]*$/.test(s))
+    throw new DataIntegrityError(`not hex: ${h.slice(0, 20)}`);
   const out = new Uint8Array(s.length / 2);
-  for (let i = 0; i < out.length; i++) out[i] = parseInt(s.slice(2 * i, 2 * i + 2), 16);
+  for (let i = 0; i < out.length; i++)
+    out[i] = parseInt(s.slice(2 * i, 2 * i + 2), 16);
   return out;
 }
 
-const same = (a: string, b: string): boolean => a.toLowerCase() === b.toLowerCase();
+const same = (a: string, b: string): boolean =>
+  a.replace(/^0x/i, "").toLowerCase() === b.replace(/^0x/i, "").toLowerCase();
 
-/**
- * Check an envelope against itself: the source re-hashes to its `sourceId`; `data.type` and
- * `data.decimals` are the source's declared output and `data.value` is `data.encoded` rendered by it;
- * a `keccak256` output's `payload` hashes to the value (and no other output carries one); a signed
- * envelope's attestation names this source and this value, and its EVM and Starknet calldata are what
- * this SDK builds. Returns the parsed source.
- *
- * It does not verify the aggregate signature: an on-chain verifier is the authority (`verifierArgs`),
- * or `MolphaDataClient.verify` asks the service and the configured verifier contracts.
- */
-export function checkEnvelope(env: Envelope): ParsedSource {
-  let parsed: ParsedSource;
-  try {
-    parsed = parseSource(env.source.config);
-  } catch (err) {
-    throw new DataIntegrityError(`the returned source is not a valid source: ${err instanceof Error ? err.message : String(err)}`);
-  }
-  if (!same(parsed.idHex, env.source.sourceId)) {
-    throw new DataIntegrityError(`the returned source hashes to ${parsed.idHex}, not to the sourceId ${env.source.sourceId}`);
-  }
-  // What is shown and decoded follows the parsed source, never the response's own description of it.
-  const out = parsed.output;
-  if (env.data.type !== out.type) {
-    throw new DataIntegrityError(`data.type is ${env.data.type}, but the source's output is ${out.type}`);
-  }
-  const numeric = out.type === "int256" || out.type === "uint256";
-  if (numeric && env.data.decimals !== out.decimals) {
-    throw new DataIntegrityError(`data.decimals is ${env.data.decimals}, but the source's output has ${out.decimals}`);
-  }
-  let rendered: string;
-  try {
-    rendered = formatValue(env.data.encoded, out);
-  } catch {
-    throw new DataIntegrityError("data.encoded is not a 32-byte value");
-  }
-  if (rendered !== env.data.value) {
-    throw new DataIntegrityError(`data.value ${env.data.value} is not the encoded value, which renders as ${rendered}`);
-  }
-  if (env.payload != null) {
-    if (out.type !== "keccak256") throw new DataIntegrityError("a payload on a source whose output is not keccak256");
-    if (!same(hex(keccak_256(bytesOf(env.payload))), env.data.encoded)) {
-      throw new DataIntegrityError("the payload does not hash to the value");
-    }
-  }
-  if (env.signed) {
-    const a = env.attestation;
-    const s = env.signature;
-    if (!a || !s) throw new DataIntegrityError("a signed envelope without an attestation");
-    if (!same(a.sourceId, env.source.sourceId)) throw new DataIntegrityError("the attestation is for another source");
-    if (!same(a.value, env.data.encoded)) throw new DataIntegrityError("the attestation signs another value");
-    if (env.verifierArgs) {
-      const att = toAttestation(env);
-      const maxAge = env.verifierArgs.maxAge;
-      if (!same(encodeEvmVerifyCalldata(buildEvmVerifierArgs(att, { maxAge })), env.verifierArgs.evm.calldata)) {
-        throw new DataIntegrityError("the EVM verify calldata is not the attestation's");
-      }
-      const felts = encodeStarknetVerifyCalldata(buildStarknetVerifierArgs(att, { maxAge }));
-      const got = env.verifierArgs.starknet.calldata;
-      if (felts.length !== got.length || felts.some((f, i) => BigInt(f) !== BigInt(got[i]!))) {
-        throw new DataIntegrityError("the Starknet verify calldata is not the attestation's");
-      }
-    }
-  }
-  return parsed;
-}
-
-/** A response to a signed request must be signed: refuse an unsigned envelope in its place. */
-function requireSigned(env: Envelope): Envelope {
-  if (!env.signed || !env.attestation || !env.signature) {
-    throw new DataIntegrityError("a signed read was requested, and the service answered with an unsigned envelope");
-  }
-  return env;
-}
-
-/**
- * A signed envelope as the SDK's `Attestation`, for `submitAttestation` on Solana or the EVM and
- * Starknet argument builders.
- */
-export function toAttestation(env: Envelope): Attestation {
-  if (!env.signed || !env.attestation || !env.signature) throw new DataIntegrityError("not a signed envelope");
-  return {
-    payload: { ...env.attestation },
-    signature: {
-      s: env.signature.signature,
-      commitmentAddr: env.signature.commitment,
-      signersBitmap: env.signature.signersBitmap,
-    },
-    // Rendered here from the signed bytes and the source (checkEnvelope holds data.value to the same).
-    value: formatValue(env.data.encoded, parseSource(env.source.config).output),
-    fresh: env.round?.fresh ?? true,
-    ...(env.payload ? { valuePreimage: env.payload } : {}),
-  };
+/** A template's signed value route: `/v1/data/` and its id with dots as slashes, no version. */
+export function templateValuePath(template: string): string {
+  const id = template.split("@")[0]!;
+  if (!/^[a-z0-9]+(\.[A-Za-z0-9]+)+$/.test(id))
+    throw new TypeError(`not a template id: ${template}`);
+  return `/v1/data/${id.split(".").join("/")}`;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -408,15 +271,20 @@ function decimal(n: bigint, decimals = 0): string {
 }
 
 /**
- * Decode a payload with its layout, as the service does: the fields of a snapshot, recomputed from
- * the signed preimage. Check `keccak256(payload)` against the verified value first (`checkEnvelope`).
+ * Decode a payload with its layout, by the layout `derive()` returns: the fields of a snapshot, recomputed from
+ * the signed preimage (`Attestation.valuePreimage`, which the SDK has checked to hash to the signed value).
  */
-export function decodePayload(layout: PayloadField[], payload: string | Uint8Array): Record<string, string> {
+export function decodePayload(
+  layout: PayloadField[],
+  payload: string | Uint8Array,
+): Record<string, string> {
   const p = typeof payload === "string" ? bytesOf(payload) : payload;
   const out: Record<string, string> = {};
   for (const f of layout) {
     if (f.offset < 0 || f.length <= 0 || f.offset + f.length > p.length) {
-      throw new RangeError(`field ${f.name} (${f.offset}+${f.length}) is outside the ${p.length}-byte payload`);
+      throw new RangeError(
+        `field ${f.name} (${f.offset}+${f.length}) is outside the ${p.length}-byte payload`,
+      );
     }
     const b = p.subarray(f.offset, f.offset + f.length);
     const le = () => bigBE(Uint8Array.from(b).reverse());
@@ -431,7 +299,10 @@ export function decodePayload(layout: PayloadField[], payload: string | Uint8Arr
         break;
       }
       case "u256felts":
-        out[f.name] = decimal((bigBE(b.subarray(32)) << 128n) + bigBE(b.subarray(0, 32)), f.decimals);
+        out[f.name] = decimal(
+          (bigBE(b.subarray(32)) << 128n) + bigBE(b.subarray(0, 32)),
+          f.decimals,
+        );
         break;
       case "u8":
       case "u16le":
@@ -452,7 +323,10 @@ export function decodePayload(layout: PayloadField[], payload: string | Uint8Arr
         out[f.name] = base58(b);
         break;
       case "optionPubkey":
-        out[f.name] = b[0] === 0 && b[1] === 0 && b[2] === 0 && b[3] === 0 ? "" : base58(b.subarray(4, 36));
+        out[f.name] =
+          b[0] === 0 && b[1] === 0 && b[2] === 0 && b[3] === 0
+            ? ""
+            : base58(b.subarray(4, 36));
         break;
       case "bool":
         out[f.name] = String(b[b.length - 1] !== 0);
@@ -497,36 +371,23 @@ export function requestAuthDigest(fields: {
 // Client
 // ---------------------------------------------------------------------------------------------
 
-/** How a signed read is paid: the caller's own session, RequestAuth or x402 payment. */
+/**
+ * How a template's signed value is paid: a session token (`Authorization: Bearer`, the session's
+ * subscription), an x402 payment (`PAYMENT-SIGNATURE`), or `{ x402: true }` to ask for the quote,
+ * which comes back as a `MolphaDataError` with status 402 and `detail.paymentRequired`.
+ */
 export type SignedReadAuth =
-  | { bearer: string }
-  | {
-      requestAuth: {
-        consumerAuthority: string;
-        /** Defaults to consumerAuthority (the owner signs); set it when a delegate signs. */
-        subscriptionOwner?: string;
-        /** base58 or 0x hex Ed25519 signature over `requestAuthDigest`. */
-        authSig: string;
-        authTimestamp: number;
-      };
-    }
-  | { payment: string }
-  /** x402 without a payment: the call fails with the gateway's 402 quote (`detail.paymentRequired`). */
-  | { x402: true };
+  { bearer: string } | { payment: string } | { x402: true };
 
-export interface ReadOptions {
-  /** signaturesRequired of a signed read (default 3). */
+export interface SignedReadOptions {
+  /** The quorum; default {@link DEFAULT_DATA_SIGNATURES}. */
   signatures?: number;
-  /** Seconds written into the EVM and Starknet verify calldata (default 300). */
-  verifierMaxAge?: number;
   signal?: AbortSignal;
 }
 
 export interface MolphaDataClientOptions {
-  /** Default `https://data.molpha.io`. */
+  /** The gateway; default {@link MOLPHA_DATA_URL}, this SDK build's gateway. */
   baseUrl?: string;
-  /** Sent as X-API-Key: a higher rate limit than the anonymous tier. */
-  apiKey?: string;
   fetch?: typeof fetch;
 }
 
@@ -534,159 +395,218 @@ export class MolphaDataClient {
   private readonly base: string;
   private readonly fetchFn: typeof fetch;
 
-  constructor(private readonly opts: MolphaDataClientOptions = {}) {
+  constructor(opts: MolphaDataClientOptions = {}) {
     this.base = (opts.baseUrl ?? MOLPHA_DATA_URL).replace(/\/+$/, "");
     this.fetchFn = opts.fetch ?? globalThis.fetch.bind(globalThis);
   }
 
-  async chains(signal?: AbortSignal): Promise<{ chains: DataChain[]; defaultProfile: string }> {
-    return this.get("/v1/chains", signal);
+  /** The chains templates may read on this gateway, with what each finality profile resolves to. */
+  async chains(
+    signal?: AbortSignal,
+  ): Promise<{ chains: DataChain[]; defaultProfile: string }> {
+    return (await this.call("/v1/data/chains", { method: "GET", signal }))
+      .body as {
+      chains: DataChain[];
+      defaultProfile: string;
+    };
   }
 
-  async catalog(filter: { chain?: string; class?: string } = {}, signal?: AbortSignal): Promise<Template[]> {
+  async catalog(
+    filter: { chain?: string; class?: string } = {},
+    signal?: AbortSignal,
+  ): Promise<Template[]> {
     const q = new URLSearchParams();
     if (filter.chain) q.set("chain", filter.chain);
     if (filter.class) q.set("class", filter.class);
-    const r = await this.get<{ templates: Template[] }>(`/v1/catalog${q.size ? `?${q}` : ""}`, signal);
-    return r.templates;
-  }
-
-  async template(id: string, signal?: AbortSignal): Promise<Template> {
-    return this.get(`/v1/catalog/${encodeURIComponent(id)}`, signal);
-  }
-
-  /** The canonical source and its sourceId, re-hashed here; nothing is read from chain. */
-  async derive(req: DataRequest, signal?: AbortSignal): Promise<DerivedSource> {
-    const d = await this.post<Omit<DerivedSource, "parsed">>("/v1/sources/derive", req, {}, signal);
-    let parsed: ParsedSource;
-    try {
-      parsed = parseSource(d.source);
-    } catch (err) {
-      throw new DataIntegrityError(`the derived source is not a valid source: ${err instanceof Error ? err.message : String(err)}`);
-    }
-    if (!same(parsed.idHex, d.sourceId)) {
-      throw new DataIntegrityError(`the derived source hashes to ${parsed.idHex}, not to the sourceId ${d.sourceId}`);
-    }
-    return { ...d, parsed };
-  }
-
-  /** An unsigned read: the service's own observation, no signature. */
-  async read(req: DataRequest, opts: Omit<ReadOptions, "signatures" | "verifierMaxAge"> = {}): Promise<Envelope> {
-    const env = await this.post<Envelope>("/v1/read", { ...req, attest: false }, {}, opts.signal);
-    checkEnvelope(env);
-    return env;
-  }
-
-  /** A threshold-signed read through the gateway, paid by `auth`. */
-  async readSigned(req: DataRequest, auth: SignedReadAuth, opts: ReadOptions = {}): Promise<Envelope> {
-    const body = { ...req, attest: true, signatures: opts.signatures, verifierMaxAge: opts.verifierMaxAge };
-    const env = await this.post<Envelope>("/v1/read", body, authHeaders(auth), opts.signal);
-    checkEnvelope(requireSigned(env));
-    return env;
-  }
-
-  /** Up to 16 reads; signed items need a session. Each result is checked like a single read. */
-  async batch(
-    items: (DataRequest & { attest?: boolean; signatures?: number })[],
-    opts: ReadOptions & { attest?: boolean; bearer?: string } = {},
-  ): Promise<BatchResult[]> {
-    const headers = opts.bearer ? authHeaders({ bearer: opts.bearer }) : {};
-    const r = await this.post<{ results: BatchResult[] }>(
-      "/v1/read/batch",
-      { items, attest: opts.attest, signatures: opts.signatures, verifierMaxAge: opts.verifierMaxAge },
-      headers,
-      opts.signal,
-    );
-    items.forEach((item, i) => {
-      const result = r.results.find((x) => x.index === i);
-      if (!result?.envelope) return;
-      if (opts.attest || item.attest) requireSigned(result.envelope);
-      checkEnvelope(result.envelope);
+    const r = await this.call(`/v1/data/catalog${q.size ? `?${q}` : ""}`, {
+      method: "GET",
+      signal,
     });
-    return r.results;
+    return (r.body as { templates: Template[] }).templates;
   }
 
-  /** Up to four fixed-length raw reads on one chain under one keccak256 value. */
-  async snapshot(
-    req: { chain: string; finality?: string; reads: SnapshotRead[] },
-    opts: ReadOptions & { auth?: SignedReadAuth } = {},
-  ): Promise<Envelope> {
-    const body = { ...req, attest: !!opts.auth, signatures: opts.signatures, verifierMaxAge: opts.verifierMaxAge };
-    const env = await this.post<Envelope>("/v1/snapshot", body, opts.auth ? authHeaders(opts.auth) : {}, opts.signal);
-    checkEnvelope(opts.auth ? requireSigned(env) : env);
-    return env;
+  /** One template, by id with or without its version. */
+  async template(id: string, signal?: AbortSignal): Promise<Template> {
+    return (
+      await this.call(`/v1/data/catalog/${encodeURIComponent(id)}`, {
+        method: "GET",
+        signal,
+      })
+    ).body as Template;
   }
 
-  /** Ask the service about an attestation: its local check and the configured verifier contracts. */
-  async verify(
-    env: Pick<Envelope, "attestation" | "signature" | "payload">,
-    opts: { maxAge?: number; signal?: AbortSignal } = {},
-  ): Promise<VerifyResult> {
-    if (!env.attestation || !env.signature) throw new DataIntegrityError("not a signed envelope");
-    return this.post(
-      "/v1/verify",
-      { attestation: env.attestation, signature: env.signature, payload: env.payload ?? undefined, maxAge: opts.maxAge ?? 0 },
-      {},
-      opts.signal,
+  /** A template's source and its `sourceId` (or a raw source checked), re-hashed here. Nothing is signed. */
+  async derive(req: DataRequest, signal?: AbortSignal): Promise<DerivedSource> {
+    return checkDerived(
+      (await this.post("/v1/data/derive", req, signal)) as Omit<
+        DerivedSource,
+        "parsed"
+      >,
     );
   }
 
-  private async get<T>(path: string, signal?: AbortSignal): Promise<T> {
-    return this.call<T>(path, { method: "GET", headers: this.headers({}), signal });
+  /** The source derived, then run once on a node, unsigned: whether it runs and where it stops, never the value. */
+  async dryRun(req: DataRequest, signal?: AbortSignal): Promise<DryRun> {
+    const d = (await this.post("/v1/data/dry-run", req, signal)) as Omit<
+      DryRun,
+      "parsed"
+    >;
+    return { ...checkDerived(d), dryRun: d.dryRun };
   }
 
-  private async post<T>(path: string, body: unknown, headers: Record<string, string>, signal?: AbortSignal): Promise<T> {
-    return this.call<T>(path, {
+  /**
+   * A template's signed value: the template's own route (`GET /v1/data/<id>`), a round on the
+   * gateway's subscription or x402 path by `auth`. The source is derived first and the round's
+   * attestation is held to it: same `sourceId`, the quorum asked for, the value rendered from the
+   * signed bytes by the source's output. The aggregate signature is not checked here: an on-chain
+   * verifier is the authority (`@molpha/sdk/evm`, `@molpha/sdk/starknet`, or `submitAttestation`).
+   */
+  async readSigned(
+    req: TemplateRequest,
+    auth: SignedReadAuth,
+    opts: SignedReadOptions = {},
+  ): Promise<SignedRead> {
+    if (!req || typeof (req as { template?: unknown }).template !== "string") {
+      throw new TypeError(
+        "readSigned takes a template; sign a raw source with MolphaSDK.requestSignedData(derived.parsed)",
+      );
+    }
+    const signatures = opts.signatures ?? DEFAULT_DATA_SIGNATURES;
+    const derived = await this.derive(
+      { template: req.template, params: req.params ?? {} },
+      opts.signal,
+    );
+    const q = new URLSearchParams(req.params ?? {});
+    q.set("signaturesRequired", String(signatures));
+    const res = await this.call(
+      `${templateValuePath(derived.template ?? req.template)}?${q}`,
+      {
+        method: "GET",
+        headers: authHeaders(auth),
+        signal: opts.signal,
+      },
+    );
+    const named = res.headers.get("molpha-source-id");
+    if (named && !same(named, derived.sourceId)) {
+      throw new DataIntegrityError(
+        `the gateway ran source ${named}, not the derived ${derived.sourceId}`,
+      );
+    }
+    const json = res.body as GatewaySignedDataResponse;
+    if (json?.status !== "completed" || !json.data) {
+      throw new DataIntegrityError(
+        `the gateway answered without a completed round (status ${String(json?.status)})`,
+      );
+    }
+    let attestation: Attestation;
+    try {
+      attestation = toResult(json.data, {
+        sourceId: bytesToHex(derived.parsed.id),
+        signaturesRequired: signatures,
+        source: derived.parsed,
+      });
+    } catch (err) {
+      throw new DataIntegrityError(
+        err instanceof Error ? err.message : String(err),
+      );
+    }
+    const receipt = res.headers.get("payment-response");
+    return {
+      derived,
+      attestation,
+      ...(receipt ? { paymentReceipt: receipt } : {}),
+    };
+  }
+
+  private async post(
+    path: string,
+    body: unknown,
+    signal?: AbortSignal,
+  ): Promise<unknown> {
+    const r = await this.call(path, {
       method: "POST",
-      headers: this.headers({ "content-type": "application/json", ...headers }),
+      headers: { "content-type": "application/json" },
       body: JSON.stringify(body),
       signal,
     });
+    return r.body;
   }
 
-  private headers(h: Record<string, string>): Record<string, string> {
-    return this.opts.apiKey ? { ...h, "x-api-key": this.opts.apiKey } : h;
-  }
-
-  private async call<T>(path: string, init: RequestInit): Promise<T> {
-    // Never send cookies: the service authenticates with headers only.
-    const res = await this.fetchFn(`${this.base}${path}`, { ...init, credentials: "omit" });
+  private async call(
+    path: string,
+    init: RequestInit,
+  ): Promise<{ body: unknown; headers: Headers }> {
+    // Never send cookies: the gateway authenticates with headers only.
+    const res = await this.fetchFn(`${this.base}${path}`, {
+      ...init,
+      credentials: "omit",
+    });
     const text = await res.text();
     let body: unknown;
     try {
       body = text ? JSON.parse(text) : undefined;
     } catch {
-      throw new MolphaDataError(res.status, "BAD_RESPONSE", `the service answered HTTP ${res.status} with a body that is not JSON`);
+      throw new MolphaDataError(
+        res.status,
+        "BAD_RESPONSE",
+        `the gateway answered HTTP ${res.status} with a body that is not JSON`,
+      );
     }
-    if (res.ok) return body as T;
+    if (res.ok) return { body, headers: res.headers };
     const retry = Number(res.headers.get("retry-after"));
+    const retryAfter = Number.isFinite(retry) && retry > 0 ? retry : undefined;
     if (res.status === 402) {
-      throw new MolphaDataError(402, "PAYMENT_REQUIRED", "the gateway asks for an x402 payment", {
-        paymentRequired: res.headers.get("payment-required") ?? undefined,
-        body,
-      });
+      throw new MolphaDataError(
+        402,
+        "PAYMENT_REQUIRED",
+        "the gateway asks for an x402 payment",
+        {
+          paymentRequired: res.headers.get("payment-required") ?? undefined,
+          body,
+        },
+      );
     }
-    const e = (body as { error?: DataErrorBody } | undefined)?.error;
-    throw new MolphaDataError(res.status, e?.code ?? "HTTP_ERROR", e?.message ?? `HTTP ${res.status}`, {
-      stage: e?.stage,
-      input: e?.input,
-      likelyDiverged: e?.likelyDiverged,
-      retryAfter: Number.isFinite(retry) && retry > 0 ? retry : undefined,
-    });
+    // The data routes answer {error: {code, message, …}}; a round (the execute routes behind a
+    // template's value) answers {status: "error", error: "<message>"}.
+    const e = (body as { error?: DataErrorBody | string } | undefined)?.error;
+    if (typeof e === "string") {
+      throw new MolphaDataError(res.status, "ROUND_FAILED", e, { retryAfter });
+    }
+    throw new MolphaDataError(
+      res.status,
+      e?.code ?? "HTTP_ERROR",
+      e?.message ?? `HTTP ${res.status}`,
+      {
+        stage: e?.stage,
+        input: e?.input,
+        retryAfter,
+      },
+    );
   }
+}
+
+/** Re-hash a derived source: its canonical bytes must parse and hash to the `sourceId` it came with. */
+function checkDerived<T extends Omit<DerivedSource, "parsed">>(
+  d: T,
+): T & { parsed: ParsedSource } {
+  let parsed: ParsedSource;
+  try {
+    parsed = parseSource(d.source);
+  } catch (err) {
+    throw new DataIntegrityError(
+      `the derived source is not a valid source: ${err instanceof Error ? err.message : String(err)}`,
+    );
+  }
+  if (!same(parsed.idHex, d.sourceId)) {
+    throw new DataIntegrityError(
+      `the derived source hashes to ${parsed.idHex}, not to the sourceId ${d.sourceId}`,
+    );
+  }
+  return { ...d, parsed };
 }
 
 function authHeaders(auth: SignedReadAuth): Record<string, string> {
   if ("bearer" in auth) return { authorization: `Bearer ${auth.bearer}` };
   if ("payment" in auth) return { "payment-signature": auth.payment };
-  if ("requestAuth" in auth) {
-    const r = auth.requestAuth;
-    return {
-      "x-molpha-consumer-authority": r.consumerAuthority,
-      "x-molpha-subscription-owner": r.subscriptionOwner ?? r.consumerAuthority,
-      "x-molpha-auth-sig": r.authSig,
-      "x-molpha-auth-timestamp": String(r.authTimestamp),
-    };
-  }
   return {};
 }

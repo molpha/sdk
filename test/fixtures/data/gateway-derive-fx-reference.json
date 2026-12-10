@@ -1,0 +1,99 @@
+{
+ "canonical": "{\"aggregation\":null,\"assert\":[{\"args\":[{\"ref\":\"r.key\"},{\"str\":\"EXR.D.USD.EUR.SP00.A\"}],\"op\":\"eq\"},{\"args\":[{\"ref\":\"$out\"},{\"const\":\"0\"}],\"op\":\"gt\"}],\"inputs\":{\"r\":{\"decode\":{\"delimiter\":\",\",\"fields\":{\"date\":{\"col\":\"TIME_PERIOD\",\"row\":{\"index\":\"0\",\"match\":null}},\"key\":{\"col\":\"KEY\",\"row\":{\"index\":\"0\",\"match\":null}},\"value\":{\"col\":\"OBS_VALUE\",\"row\":{\"index\":\"0\",\"match\":null}}},\"format\":\"csv\",\"header\":true,\"trim\":false},\"kind\":\"http\",\"read\":{\"body\":null,\"headers\":{},\"method\":\"GET\",\"url\":\"https://data-api.ecb.europa.eu/service/data/EXR/D.USD.EUR.SP00.A?lastNObservations=1&format=csvdata&detail=dataonly\"}}},\"output\":{\"decimals\":\"10\",\"type\":\"uint256\"},\"transform\":{\"args\":[{\"ref\":\"r.value\"}],\"mode\":\"dec\",\"op\":\"num\"},\"v\":\"1\"}",
+ "chain": "",
+ "facts": {
+  "base": "EUR",
+  "publisher": "European Central Bank",
+  "quote": "USD",
+  "series": "EXR.D.USD.EUR.SP00.A"
+ },
+ "mode": "exact",
+ "params": {
+  "currency": "USD",
+  "date": "latest",
+  "publisher": "ecb"
+ },
+ "source": {
+  "aggregation": null,
+  "assert": [
+   {
+    "args": [
+     {
+      "ref": "r.key"
+     },
+     {
+      "str": "EXR.D.USD.EUR.SP00.A"
+     }
+    ],
+    "op": "eq"
+   },
+   {
+    "args": [
+     {
+      "ref": "$out"
+     },
+     {
+      "const": "0"
+     }
+    ],
+    "op": "gt"
+   }
+  ],
+  "inputs": {
+   "r": {
+    "decode": {
+     "delimiter": ",",
+     "fields": {
+      "date": {
+       "col": "TIME_PERIOD",
+       "row": {
+        "index": "0",
+        "match": null
+       }
+      },
+      "key": {
+       "col": "KEY",
+       "row": {
+        "index": "0",
+        "match": null
+       }
+      },
+      "value": {
+       "col": "OBS_VALUE",
+       "row": {
+        "index": "0",
+        "match": null
+       }
+      }
+     },
+     "format": "csv",
+     "header": true,
+     "trim": false
+    },
+    "kind": "http",
+    "read": {
+     "body": null,
+     "headers": {},
+     "method": "GET",
+     "url": "https://data-api.ecb.europa.eu/service/data/EXR/D.USD.EUR.SP00.A?lastNObservations=1&format=csvdata&detail=dataonly"
+    }
+   }
+  },
+  "output": {
+   "decimals": "10",
+   "type": "uint256"
+  },
+  "transform": {
+   "args": [
+    {
+     "ref": "r.value"
+    }
+   ],
+   "mode": "dec",
+   "op": "num"
+  },
+  "v": "1"
+ },
+ "sourceId": "0xb2dc9329267fa0a5165b03c0b17370e5f95470f157ca8a1415eb2d23b9681965",
+ "template": "fx.reference@1"
+}
