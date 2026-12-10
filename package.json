@@ -1,6 +1,6 @@
 {
   "name": "@molpha/sdk",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Molpha Consumer SDK \u2014 subscribe, request signed data from the gateway, submit attestations and read on-chain feeds.",
   "license": "MIT",
   "repository": {
