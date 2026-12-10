@@ -1,0 +1,28 @@
+{
+ "status": 200,
+ "headers": {
+  "molpha-source-id": "0xb2dc9329267fa0a5165b03c0b17370e5f95470f157ca8a1415eb2d23b9681965"
+ },
+ "body": {
+  "status": "completed",
+  "data": {
+   "roundId": "acd9fe8569ff31eb4a29cd4241bf67af49407b1b4ea831d701b3631468e40518",
+   "attestation": {
+    "payload": {
+     "value": "00000000000000000000000000000000000000000000000000000002887fa000",
+     "sourceId": "b2dc9329267fa0a5165b03c0b17370e5f95470f157ca8a1415eb2d23b9681965",
+     "registryVersion": 5,
+     "signaturesRequired": 3,
+     "timestamp": 1796891379900
+    },
+    "signature": {
+     "signature": "bd3518c3351294a04b95b3ff72107cba27c7ffd2d4b09e747106c75c11bc8df3",
+     "commitment": "b89b11d74bc6440e7bb621844ded912ff1757085",
+     "signersBitmap": "0000000000000000000000000000000000000000000000000000000000000007"
+    }
+   },
+   "value": "1.088",
+   "fresh": true
+  }
+ }
+}
