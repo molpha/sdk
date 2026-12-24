@@ -1,8 +1,8 @@
 /**
- * The provider counts toward `signaturesRequired` (at most one provider bit), so a provider round
+ * The provider counts toward `signaturesRequired`, so a provider round
  * is `signaturesRequired - 1` nodes plus the provider and its committee is drawn with that node
  * quorum. The client-side mirrors of that rule: `nodeQuorum`, the provider-round draw,
- * `eligibleSetSize` and the Solana signer-count check.
+ * `eligibleSetSize`, the Solana signer-count check, and the submit of a provider round.
  */
 import { Program, Wallet, web3 } from "@anchor-lang/core";
 import { describe, expect, it, vi } from "vitest";
@@ -10,9 +10,7 @@ import { bytesToHex } from "../src/core/encoding.js";
 import {
   bitmapBitSet,
   deriveSelectionBitmap,
-  hasProviderBit,
   nodeQuorum,
-  providerBitCount,
 } from "../src/core/selection.js";
 import type { Attestation } from "../src/core/types.js";
 import { eligibleSetSize } from "../src/gateway/x402.js";
@@ -20,32 +18,25 @@ import { assertSignerCount, MolphaSolanaClient } from "../src/solana/client.js";
 import { computeCoalitionKey } from "../src/core/coalition.js";
 import { MOLPHA_PROGRAM_ADDRESS } from "../idl/index.js";
 import { PUBKEYS } from "./fixtures/registry12.js";
-import { accountInfo, registryAccountBytes } from "./fixtures/registry-bytes.js";
+import { providerKeyPda, registryPda } from "../src/solana/pdas.js";
+import {
+  accountInfo,
+  nodeBitmap,
+  providerKeyAccountBytes,
+  registryAccountBytes,
+} from "./fixtures/registry-bytes.js";
 
-const bitmapOf = (...bits: number[]): Uint8Array => {
-  const out = new Uint8Array(32);
-  for (const bit of bits) out[31 - (bit >> 3)]! |= 1 << (bit & 7);
-  return out;
-};
 const bitsOf = (bitmap: Uint8Array): number[] =>
-  Array.from({ length: 256 }, (_, bit) => bit).filter((bit) => bitmapBitSet(bitmap, bit));
-const registry = { version: 12, redundancyBuffer: 2 };
+  Array.from({ length: 64 }, (_, bit) => bit).filter((bit) => bitmapBitSet(bitmap, bit));
 
 describe("nodeQuorum", () => {
-  it("is one less when the provider signs, from a flag or from the bitmap", () => {
+  it("is one less when the provider signs, from a flag or from the key number", () => {
     expect(nodeQuorum(5, false)).toBe(5);
     expect(nodeQuorum(5, true)).toBe(4);
-    expect(nodeQuorum(5, bitmapOf(0, 1, 2, 3, 4))).toBe(5);
-    expect(nodeQuorum(5, bitmapOf(0, 1, 2, 3, 65))).toBe(4);
-    expect(nodeQuorum(5, bitmapOf(0, 1, 2, 3, 255))).toBe(4);
+    expect(nodeQuorum(5, 0)).toBe(5);
+    expect(nodeQuorum(5, 1)).toBe(4);
+    expect(nodeQuorum(5, 4_294_967_295)).toBe(4);
     expect(nodeQuorum(0, true)).toBe(0); // never negative
-  });
-
-  it("counts provider bits from bit 64, not from bit 63", () => {
-    expect(hasProviderBit(bitmapOf(63))).toBe(false);
-    expect(hasProviderBit(bitmapOf(64))).toBe(true);
-    expect(providerBitCount(bitmapOf(0, 63, 64, 65, 255))).toBe(3);
-    expect(providerBitCount(new Uint8Array(32))).toBe(0);
   });
 });
 
@@ -96,50 +87,51 @@ describe("eligibleSetSize", () => {
 });
 
 describe("assertSignerCount", () => {
+  const registry = { version: 12, redundancyBuffer: 2, minSignatures: 3 };
+  const check = (nodes: number, providerKeyId: number, signaturesRequired: number) => () =>
+    assertSignerCount(
+      { nodeBitmap: nodeBitmap(...Array.from({ length: nodes }, (_, i) => i)), providerKeyId },
+      signaturesRequired,
+      registry,
+    );
+
   it("counts the provider toward the threshold", () => {
-    expect(() => assertSignerCount([0, 1, 2, 3, 4], 5, registry)).not.toThrow();
-    expect(() => assertSignerCount([0, 1, 2, 3, 65], 5, registry)).not.toThrow();
-    expect(() => assertSignerCount([0, 1, 2, 65], 5, registry)).toThrow(/QuorumBelowThreshold/);
-    expect(() => assertSignerCount([65], 3, registry)).toThrow(/QuorumBelowThreshold/);
+    expect(check(5, 0, 5)).not.toThrow();
+    expect(check(4, 0, 5)).toThrow(/QuorumBelowThreshold/);
+    expect(check(4, 3, 5)).not.toThrow();
+    expect(check(3, 3, 5)).toThrow(/QuorumBelowThreshold/);
+    expect(check(0, 3, 3)).toThrow(/QuorumBelowThreshold/);
   });
 
   it("bounds the nodes by the node quorum plus the buffer, and the provider rides along", () => {
     // Quorum 5, buffer 2: seven nodes without a provider ...
-    expect(() => assertSignerCount([0, 1, 2, 3, 4, 5, 6], 5, registry)).not.toThrow();
-    expect(() => assertSignerCount([0, 1, 2, 3, 4, 5, 6, 7], 5, registry)).toThrow(
-      /CreditedExceedsSelection/,
-    );
+    expect(check(7, 0, 5)).not.toThrow();
+    expect(check(8, 0, 5)).toThrow(/CreditedExceedsSelection/);
     // ... and six nodes with one: (5 - 1) + 2.
-    expect(() => assertSignerCount([0, 1, 2, 3, 4, 5, 65], 5, registry)).not.toThrow();
-    expect(() => assertSignerCount([0, 1, 2, 3, 4, 5, 6, 65], 5, registry)).toThrow(
-      /CreditedExceedsSelection/,
-    );
+    expect(check(6, 3, 5)).not.toThrow();
+    expect(check(7, 3, 5)).toThrow(/CreditedExceedsSelection/);
   });
 
-  it("refuses a second provider bit however many nodes sign", () => {
-    expect(() => assertSignerCount([0, 1, 2, 3, 65, 66], 5, registry)).toThrow(
-      /InvalidSignersBitmap/,
-    );
-    expect(() => assertSignerCount([0, 1, 2, 65, 66], 4, registry)).toThrow(/InvalidSignersBitmap/);
+  it("holds the wire threshold, not the node quorum, to the version's min_signatures, first of all", () => {
+    expect(check(2, 3, 3)).not.toThrow();
+    expect(check(2, 0, 2)).toThrow(/SignaturesBelowMinSigners/);
+    expect(check(0, 0, 2)).toThrow(/SignaturesBelowMinSigners/);
   });
 });
 
-describe("MolphaSolanaClient.submitAttestation with a provider bit", () => {
-  // Ten nodes, then provider slots 0 (reserved, a hole), 1 (bit 65) and 2 (bit 66), keys from the
-  // fixture.
-  const record = (i: number) => ({
-    account: new Uint8Array(32).fill(0x10 + i),
-    x: PUBKEYS[i]!.x,
-    y: PUBKEYS[i]!.y,
-  });
+describe("MolphaSolanaClient.submitAttestation of a provider round", () => {
+  const KEY_ID = 3;
+  const START = 1_705_257_000n;
   const registryBytes = registryAccountBytes({
     version: 12,
     redundancyBuffer: 2,
-    nodes: Array.from({ length: 10 }, (_, i) => record(i)),
-    providers: [null, record(10), record(11)],
+    minSignatures: 3,
+    nodes: Array.from({ length: 10 }, (_, i) => ({ memberId: i + 1, ...PUBKEYS[i]! })),
   });
+  /** Provider 11's key 3, active for 1000 seconds. */
+  const key = { keyId: KEY_ID, memberId: 11, ...PUBKEYS[10]!, activeFrom: START, revokedAt: START + 1000n };
 
-  function harness() {
+  function harness(keyBytes: Buffer | null = providerKeyAccountBytes(key)) {
     const client = MolphaSolanaClient.create({
       connection: new web3.Connection("http://127.0.0.1:8899"),
       wallet: new Wallet(web3.Keypair.generate()),
@@ -148,16 +140,20 @@ describe("MolphaSolanaClient.submitAttestation with a provider bit", () => {
       methods: unknown;
       provider: { connection: { getAccountInfo: unknown } };
     };
-    program.provider.connection.getAccountInfo = vi.fn(async () =>
-      accountInfo(registryBytes, MOLPHA_PROGRAM_ADDRESS),
-    );
-    const captured: { args?: any; remaining?: web3.AccountMeta[] } = {};
+    const reads: string[] = [];
+    program.provider.connection.getAccountInfo = vi.fn(async (address: web3.PublicKey) => {
+      reads.push(address.toBase58());
+      const isRegistry = address.toBase58() === registryPda(12, MOLPHA_PROGRAM_ADDRESS);
+      const data = isRegistry ? registryBytes : keyBytes;
+      return data && accountInfo(data, MOLPHA_PROGRAM_ADDRESS);
+    });
+    const captured: { args?: any; accounts?: any; remaining?: web3.AccountMeta[] } = {};
     const rpc = vi.fn(async () => "sig");
     program.methods = {
       submitAttestation: (args: unknown) => {
         captured.args = args;
         const builder = {
-          accountsPartial: () => builder,
+          accountsPartial: (accounts: unknown) => ((captured.accounts = accounts), builder),
           remainingAccounts: (remaining: web3.AccountMeta[]) => ((captured.remaining = remaining), builder),
           preInstructions: () => builder,
           rpc,
@@ -165,57 +161,81 @@ describe("MolphaSolanaClient.submitAttestation with a provider bit", () => {
         return builder;
       },
     };
-    return { client, captured, rpc };
+    return { client, captured, rpc, reads };
   }
 
-  const attestation = (bits: number[], signaturesRequired = 5): Attestation => ({
+  const attestation = (
+    nodes: number[],
+    { providerKeyId = KEY_ID, seconds = START + 421n } = {},
+  ): Attestation => ({
     payload: {
       sourceId: "41b87cd1b00231a5caebdfbc3e352d92bb0ec116335cc3544278a4bac95071a7",
       value: "12cd90a4cd4351a26f2bd02583d791ae1b1a3285853a3315e718db8d7b85a62d",
-      timestamp: 1_705_257_421,
+      timestamp: Number(seconds) * 1000,
       registryVersion: 12,
-      signaturesRequired,
+      signaturesRequired: 5,
     },
     signature: {
-      signersBitmap: bytesToHex(bitmapOf(...bits)),
+      nodeBitmap: nodeBitmap(...nodes),
+      providerKeyId,
       s: "7fa5af9ccdd0e0a57b3c6741738e212f4bb9b0449b7b5be3e1c0b0875ea718b8",
       commitmentAddr: "5e69c8b56f51dfc5cd98e9f79b4a3c8b6ef02943",
     },
     value: "1",
     fresh: true,
   });
-  const coalitionKey = { x: new Uint8Array(32).fill(1), y: new Uint8Array(32).fill(2) };
 
-  it("accepts four nodes and the provider for a quorum of five, summing the provider's record key", async () => {
+  it("accepts four nodes and the provider for a quorum of five, summing the provider's key", async () => {
     const { client, captured, rpc } = harness();
-    await client.submitAttestation(attestation([0, 1, 2, 3, 65]));
+    await client.submitAttestation(attestation([0, 1, 2, 3]));
     expect(rpc).toHaveBeenCalledOnce();
     expect(captured.remaining).toBeUndefined();
-    // Bit 65 is provider slot 1, whose record holds key 10.
+    expect(captured.accounts.providerKey).toBe(providerKeyPda(KEY_ID, MOLPHA_PROGRAM_ADDRESS));
+    expect(captured.args.attestation.signature.providerKeyId).toBe(KEY_ID);
     const expected = computeCoalitionKey([0, 1, 2, 3, 10].map((i) => PUBKEYS[i]!));
     expect(Uint8Array.from(captured.args.coalitionKey.x)).toEqual(expected.x);
     expect(Uint8Array.from(captured.args.coalitionKey.y)).toEqual(expected.y);
   });
 
-  it("refuses the reserved provider slot and a slot past the provider table", async () => {
-    const { client, rpc } = harness();
-    await expect(client.submitAttestation(attestation([0, 1, 2, 3, 64]))).rejects.toThrow(
-      /bit 64 names no live member/,
+  it("keeps the coalition keys of the same nodes with and without the provider apart", async () => {
+    const { client, captured } = harness();
+    await client.submitAttestation(attestation([0, 1, 2, 3, 4]));
+    const withProvider = captured.args.coalitionKey;
+    await client.submitAttestation(attestation([0, 1, 2, 3, 4], { providerKeyId: 0 }));
+    expect(captured.accounts.providerKey).toBeNull();
+    expect(captured.args.coalitionKey).not.toEqual(withProvider);
+    expect(Uint8Array.from(captured.args.coalitionKey.x)).toEqual(
+      computeCoalitionKey([0, 1, 2, 3, 4].map((i) => PUBKEYS[i]!)).x,
     );
-    await expect(client.submitAttestation(attestation([0, 1, 2, 3, 67]))).rejects.toThrow(
-      /bit 67 names no live member/,
-    );
-    expect(rpc).not.toHaveBeenCalled();
   });
 
-  it("refuses three nodes and the provider, and two providers, before sending", async () => {
+  it("reads the provider key once for many submits, and not at all for a committee round", async () => {
+    const { client, reads } = harness();
+    await client.submitAttestation(attestation([0, 1, 2, 3, 4], { providerKeyId: 0 }));
+    expect(reads).toEqual([registryPda(12, MOLPHA_PROGRAM_ADDRESS)]);
+    for (let i = 0; i < 3; i++) await client.submitAttestation(attestation([0, 1, 2, 3]));
+    expect(reads.slice(1)).toEqual([providerKeyPda(KEY_ID, MOLPHA_PROGRAM_ADDRESS)]);
+  });
+
+  it("refuses a round the key could not sign for, and a missing key, before sending", async () => {
     const { client, rpc } = harness();
-    await expect(
-      client.submitAttestation(attestation([0, 1, 2, 65]), { coalitionKey }),
-    ).rejects.toThrow(/QuorumBelowThreshold/);
-    await expect(
-      client.submitAttestation(attestation([0, 1, 2, 3, 65, 66]), { coalitionKey }),
-    ).rejects.toThrow(/InvalidSignersBitmap/);
+    const submit = (seconds: bigint) => client.submitAttestation(attestation([0, 1, 2, 3], { seconds }));
+    await expect(submit(START - 1n)).rejects.toThrow(/ProviderKeyNotActive/);
+    await expect(submit(START + 1000n)).rejects.toThrow(/ProviderKeyRevoked/);
+    const absent = harness(null);
+    await expect(absent.client.submitAttestation(attestation([0, 1, 2, 3]))).rejects.toThrow(
+      /UnknownProviderKey/,
+    );
+    expect(rpc).not.toHaveBeenCalled();
+    expect(absent.rpc).not.toHaveBeenCalled();
+    await submit(START);
+    await submit(START + 999n);
+    expect(rpc).toHaveBeenCalledTimes(2);
+  });
+
+  it("refuses three nodes and the provider before sending", async () => {
+    const { client, rpc } = harness();
+    await expect(client.submitAttestation(attestation([0, 1, 2]))).rejects.toThrow(/QuorumBelowThreshold/);
     expect(rpc).not.toHaveBeenCalled();
   });
 });

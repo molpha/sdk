@@ -40,8 +40,10 @@ export interface StarknetSchnorrSignature {
   signature: bigint;
   /** Ethereum-style 20-byte address of the nonce point `R`, as a `felt252`. */
   commitment: bigint;
-  /** Big-endian signers bitmap as `u256`; bit `i` is node `i` of the registry version. */
-  signers_bitmap: bigint;
+  /** `u64` node bitmap; bit `i` is node slot `i` of the registry version. */
+  node_bitmap: bigint;
+  /** `u32` number of the provider key that signed, 0 when no provider did. */
+  provider_key_id: number;
 }
 
 /** Starknet calldata shape for `Attestation`. */
@@ -182,9 +184,9 @@ export function commitmentAddressToStarknetFelt(value: string): bigint {
   return fixedHexToBigInt(value, 20, "commitment");
 }
 
-/** Convert a 32-byte bitmap hex to a Starknet/Cairo `u256` bigint. */
-export function signersBitmapToStarknetUint256(value: string): bigint {
-  return fixedHexToBigInt(value, 32, "signersBitmap");
+/** Convert an 8-byte node bitmap hex to a Starknet/Cairo `u64` bigint. */
+export function nodeBitmapToStarknetUint64(value: string): bigint {
+  return fixedHexToBigInt(value, 8, "nodeBitmap");
 }
 
 /**
@@ -218,7 +220,8 @@ export function buildStarknetVerifierArgs(
   const signature: StarknetSchnorrSignature = {
     signature: fixedHexToBigInt(sig.s, 32, "signature"),
     commitment: commitmentAddressToStarknetFelt(sig.commitmentAddr),
-    signers_bitmap: signersBitmapToStarknetUint256(sig.signersBitmap),
+    node_bitmap: nodeBitmapToStarknetUint64(sig.nodeBitmap),
+    provider_key_id: assertUint(sig.providerKeyId, U32_MAX, "providerKeyId"),
   };
 
   return {
@@ -232,7 +235,7 @@ export function buildStarknetVerifierArgs(
  *
  * `value.low, value.high, source_id.low, source_id.high, registry_version,
  *  signatures_required, timestamp, signature.low, signature.high, commitment,
- *  signers_bitmap.low, signers_bitmap.high, max_age`
+ *  node_bitmap, provider_key_id, max_age`
  *
  * For a raw `starknet_call` with `entry_point_selector = selector("verify")`.
  */
@@ -252,7 +255,8 @@ export function encodeStarknetVerifyCalldata(
     // An Ethereum-style address, so it must fit 160 bits (the verifier reports a wider one
     // as `MALFORMED`; one past the field prime would not even deserialize).
     toFelt(assertBigUint(signature.commitment, ADDRESS_MAX, "commitment")),
-    ...u256Felts(signature.signers_bitmap, "signers_bitmap"),
+    toFelt(assertBigUint(signature.node_bitmap, U64_MAX, "node_bitmap")),
+    toFelt(assertUint(signature.provider_key_id, U32_MAX, "provider_key_id")),
     toFelt(assertUint(args.maxAge, U64_MAX, "maxAge")),
   ];
 }

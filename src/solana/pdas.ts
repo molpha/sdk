@@ -12,7 +12,8 @@ import {
 
 const SEED_CONFIG = utf8("molpha_config");
 const SEED_REGISTRY = utf8("molpha_registry");
-const SEED_NODE = utf8("molpha_node");
+const SEED_MEMBER = utf8("molpha_member");
+const SEED_PROVIDER_KEY = utf8("molpha_provider_key");
 const SEED_PLAN = utf8("molpha_plan");
 const SEED_SUBSCRIPTION = utf8("molpha_subscription");
 const SEED_FEED = utf8("molpha_feed");
@@ -35,14 +36,20 @@ export const registryPda = (
 ): Address => pda([SEED_REGISTRY, u32le(version)], programId);
 
 /**
- * Authority-keyed `Node` account: `["molpha_node", authority]` (`Node.authority`). Registry
- * snapshots store these addresses directly in `nodes[i]`, so consumers rarely need to
- * derive them.
+ * `Member` account of a node or a provider: `["molpha_member", id u32 LE]`. Registry records and
+ * provider keys name members by this id. 0 is the Molpha signer.
  */
-export const nodePda = (
-  authority: SolanaAddress,
+export const memberPda = (id: number, programId: SolanaAddress): Address =>
+  pda([SEED_MEMBER, u32le(id)], programId);
+
+/**
+ * One provider key: `["molpha_provider_key", keyId u32 LE]`. `keyId` is the attestation's
+ * `providerKeyId`, not the provider's member id.
+ */
+export const providerKeyPda = (
+  keyId: number,
   programId: SolanaAddress,
-): Address => pda([SEED_NODE, addressBytes(authority)], programId);
+): Address => pda([SEED_PROVIDER_KEY, u32le(keyId)], programId);
 
 /** Bonded gateway account: `["molpha_gateway", gatewayAuthority]` — the `gateway` bound into `RequestAuth`. */
 export const gatewayPda = (

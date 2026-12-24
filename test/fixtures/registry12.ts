@@ -23,7 +23,7 @@ export const PUBKEYS: Array<{ x: string; y: string }> = [
  * Sums produced by the Rust verifier the Solana program links
  * (`molpha_verifier::coalition_key`, from the fixture keys of the sibling checkout), run over
  * PUBKEYS for the given signer bits. The first set is the fixture's seven signers
- * (`signersBitmap = 4008`).
+ * (`nodeBitmap = 4008`).
  */
 export const RUST_VECTORS: Array<{ signers: number[]; x: string; y: string }> = [
   {
@@ -43,5 +43,5 @@ export const RUST_VECTORS: Array<{ signers: number[]; x: string; y: string }> = 
   },
 ];
 
-/** The fixture's seven signers (`signersBitmap = 4008`) and the round quorum it was signed with. */
+/** The fixture's seven signers (`nodeBitmap = 4008`) and the round quorum it was signed with. */
 export const FIXTURE_SIGNER_BITS = [3, 5, 7, 8, 9, 10, 11];

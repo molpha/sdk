@@ -14,6 +14,7 @@ export interface SignedResponseFields {
   registryVersion?: number;
   signaturesRequired?: number;
   signersBitmap?: string;
+  providerKeyId?: number;
   /** `attestation.signature.signature`. */
   s?: string;
   /** `attestation.signature.commitment`. */
@@ -31,7 +32,8 @@ export function signedResponseBody(flat: SignedResponseFields = {}): Record<stri
     valuePacked: "00".repeat(32),
     timestamp: 1_750_000_000_000,
     registryVersion: 1,
-    signersBitmap: "00".repeat(31) + "01",
+    signersBitmap: "00".repeat(7) + "01",
+    providerKeyId: 0,
     s: "aa".repeat(32),
     commitmentAddr: "bb".repeat(20),
     fresh: true,
@@ -52,6 +54,7 @@ export function signedResponseBody(flat: SignedResponseFields = {}): Record<stri
           signature: f.s,
           commitment: f.commitmentAddr,
           signersBitmap: f.signersBitmap,
+          providerKeyId: f.providerKeyId,
         }),
       },
       value: f.value,

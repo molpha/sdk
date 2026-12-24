@@ -3,11 +3,11 @@
  * (Solana program, EVM `VerifierLib.constructMessage`, Starknet) recomputes:
  *
  *   message = keccak256(
- *     keccak256("MOLPHA_MESSAGE_V1") || value || sourceId || u32be(registryVersion) ||
- *     u8(signaturesRequired) || u64be(timestamp) || signersBitmap
+ *     keccak256("MOLPHA_MESSAGE_V2") || value || sourceId || u32be(registryVersion) ||
+ *     u8(signaturesRequired) || u64be(timestamp) || u64be(nodeBitmap) || u32be(providerKeyId)
  *   )
  *
- * `timestamp` is unix MILLISECONDS, assigned by the gateway. The preimage is 141 bytes.
+ * `timestamp` is unix MILLISECONDS, assigned by the gateway. The preimage is 121 bytes.
  * Widths follow the Rust, Solidity, Solana, and node encoders.
  */
 import { keccak_256 } from "@noble/hashes/sha3.js";
@@ -21,8 +21,8 @@ import {
 } from "./encoding.js";
 import type { Attestation } from "./types.js";
 
-/** `keccak256("MOLPHA_MESSAGE_V1")` domain separator. */
-export const MESSAGE_PREFIX: Uint8Array = keccak_256(utf8("MOLPHA_MESSAGE_V1"));
+/** `keccak256("MOLPHA_MESSAGE_V2")` domain separator. */
+export const MESSAGE_PREFIX: Uint8Array = keccak_256(utf8("MOLPHA_MESSAGE_V2"));
 
 export interface AttestationMessageFields {
   /** 32-byte source id (hex or bytes). */
@@ -30,8 +30,10 @@ export interface AttestationMessageFields {
   registryVersion: number;
   /** Encoded as a single byte (`uint8`); throws `RangeError` outside `0..255`. */
   signaturesRequired: number;
-  /** 32-byte big-endian signers bitmap (hex or bytes). */
-  signersBitmap: string | Uint8Array;
+  /** 8-byte big-endian node bitmap (hex or bytes). */
+  nodeBitmap: string | Uint8Array;
+  /** Number of the provider key that signed (u32), 0 for a round no provider signed. */
+  providerKeyId: number;
   /** 32-byte packed value (hex or bytes). */
   value: string | Uint8Array;
   /** Unix milliseconds (u64), assigned by the gateway. */
@@ -59,7 +61,8 @@ export function attestationMessageHash(
       u32be(fields.registryVersion),
       u8(fields.signaturesRequired),
       u64be(fields.timestamp),
-      toFixedBytes(fields.signersBitmap, 32, "signersBitmap"),
+      toFixedBytes(fields.nodeBitmap, 8, "nodeBitmap"),
+      u32be(fields.providerKeyId),
     ),
   );
 }
@@ -73,7 +76,8 @@ export function attestationMessageHashFromAttestation(
     sourceId: payload.sourceId,
     registryVersion: payload.registryVersion,
     signaturesRequired: payload.signaturesRequired,
-    signersBitmap: signature.signersBitmap,
+    nodeBitmap: signature.nodeBitmap,
+    providerKeyId: signature.providerKeyId,
     value: payload.value,
     timestamp: payload.timestamp,
   });

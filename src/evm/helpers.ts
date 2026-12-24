@@ -49,10 +49,12 @@ export interface EvmSchnorrSignature {
   /** `address` of the nonce point `R`. */
   commitment: `0x${string}`;
   /**
-   * `uint256` signers bitmap; bit `i` is key slot `i` of the registry version. A node keeps its
-   * slot while it is registered (a removal leaves a hole), so the bit is stable across versions.
+   * `uint64` node bitmap; bit `i` is key slot `i` of the registry version. A node keeps its slot
+   * while it is registered (a removal leaves a hole), so the bit is stable across versions.
    */
-  signersBitmap: bigint;
+  nodeBitmap: bigint;
+  /** `uint32` number of the provider key that signed, 0 when no provider did. */
+  providerKeyId: number;
 }
 
 /** `IVerifier.Attestation`. */
@@ -91,14 +93,13 @@ export interface EvmVerifyResult {
 }
 
 /**
- * `bytes4(keccak256("verify(((bytes32,bytes32,uint32,uint8,uint64),(bytes32,address,uint256)),uint64)"))`.
+ * `bytes4(keccak256("verify(((bytes32,bytes32,uint32,uint8,uint64),(bytes32,address,uint64,uint32)),uint64)"))`.
  */
-const VERIFY_SELECTOR = hexToBytes("67e2907b");
+const VERIFY_SELECTOR = hexToBytes("4b0c99d6");
 
 const U8_MAX = 0xffn;
 const U32_MAX = 0xffff_ffffn;
 const U64_MAX = 0xffff_ffff_ffff_ffffn;
-const U256_MAX = (1n << 256n) - 1n;
 
 function strip0x(value: string): string {
   return value.startsWith("0x") || value.startsWith("0X")
@@ -135,19 +136,19 @@ export function toFixedHex(
   return `0x${clean}`;
 }
 
-/** Convert a 32-byte hex bitmap to a `uint256` bigint (big-endian). */
-export function signersBitmapToUint256(value: string): bigint {
+/** Convert an 8-byte hex node bitmap to a `uint64` bigint (big-endian). */
+export function nodeBitmapToUint64(value: string): bigint {
   const bytes = toFixedBytes(
-    toFixedHex(value, 32, "signersBitmap"),
-    32,
-    "signersBitmap",
+    toFixedHex(value, 8, "nodeBitmap"),
+    8,
+    "nodeBitmap",
   );
   return bigIntFromBytesBe(bytes);
 }
 
-/** Decimal string form of the signers bitmap — useful for JSON logging. */
-export function signersBitmapToDecimal(value: string): string {
-  return signersBitmapToUint256(value).toString();
+/** Decimal string form of the node bitmap — useful for JSON logging. */
+export function nodeBitmapToDecimal(value: string): string {
+  return nodeBitmapToUint64(value).toString();
 }
 
 /**
@@ -225,7 +226,8 @@ export function buildEvmVerifierArgs(
   const signature: EvmSchnorrSignature = {
     signature: toFixedHex(sig.s, 32, "signature"),
     commitment: toFixedHex(sig.commitmentAddr, 20, "commitment"),
-    signersBitmap: signersBitmapToUint256(sig.signersBitmap),
+    nodeBitmap: nodeBitmapToUint64(sig.nodeBitmap),
+    providerKeyId: assertUint(sig.providerKeyId, U32_MAX, "providerKeyId"),
   };
 
   return {
@@ -235,11 +237,11 @@ export function buildEvmVerifierArgs(
 }
 
 /**
- * ABI calldata for `verify(attestation, maxAge)`: the 4-byte selector followed by nine
+ * ABI calldata for `verify(attestation, maxAge)`: the 4-byte selector followed by ten
  * 32-byte words. Both structs are static, so they encode inline with no offsets:
  *
  * `value, sourceId, registryVersion, signaturesRequired, timestamp, signature,
- *  commitment, signersBitmap, maxAge`
+ *  commitment, nodeBitmap, providerKeyId, maxAge`
  *
  * For a raw `eth_call` (`{ to: verifier, data }`).
  */
@@ -261,7 +263,10 @@ export function encodeEvmVerifyCalldata(args: EvmVerifierArgs): `0x${string}` {
     word(signature.signature, 32, "signature"),
     word(signature.commitment, 20, "commitment"),
     u256beFromBigInt(
-      assertBigUint(signature.signersBitmap, U256_MAX, "signersBitmap"),
+      assertBigUint(signature.nodeBitmap, U64_MAX, "nodeBitmap"),
+    ),
+    u256beFromBigInt(
+      BigInt(assertUint(signature.providerKeyId, U32_MAX, "providerKeyId")),
     ),
     u256beFromBigInt(assertBigUint(args.maxAge, U64_MAX, "maxAge")),
   );

@@ -11,7 +11,7 @@ import {
   commitmentAddressToStarknetFelt,
   encodeStarknetVerifyCalldata,
   parseStarknetVerifyResult,
-  signersBitmapToStarknetUint256,
+  nodeBitmapToStarknetUint64,
 } from "../src/starknet/helpers.js";
 
 const SAMPLE_RESULT: Attestation = {
@@ -23,7 +23,8 @@ const SAMPLE_RESULT: Attestation = {
     signaturesRequired: 3,
   },
   signature: {
-    signersBitmap: "00".repeat(31) + "01",
+    nodeBitmap: "00".repeat(7) + "01",
+    providerKeyId: 0,
     s: "cc".repeat(32),
     commitmentAddr: "dd".repeat(20),
   },
@@ -32,8 +33,9 @@ const SAMPLE_RESULT: Attestation = {
 };
 
 /**
- * The EVM golden vector (`molpha-core-contracts/test/fixtures/fixture.json`): a 12-node round
- * the Solidity and Rust verifiers both accept.
+ * The inputs of the EVM golden vector (`molpha-core-contracts/test/fixtures/fixture.json`), with a
+ * provider key named. The Cairo contract does not take this struct yet, so the signature is not one it
+ * has verified: the fixture pins the encoding only.
  */
 const EVM_FIXTURE_RESULT: Attestation = {
   payload: {
@@ -44,7 +46,8 @@ const EVM_FIXTURE_RESULT: Attestation = {
     signaturesRequired: 5,
   },
   signature: {
-    signersBitmap: "00".repeat(30) + "07f0",
+    nodeBitmap: "00".repeat(6) + "07f0",
+    providerKeyId: 3,
     s: "956e684ea6710c54bb7d5b0b3256e1c2d1e77cc84607ad575b5f95fdd210aac6",
     commitmentAddr: "ec61e25b5a06f0a3f9048356b23e98cf775974b9",
   },
@@ -53,8 +56,8 @@ const EVM_FIXTURE_RESULT: Attestation = {
 };
 
 /**
- * Flat calldata for `EVM_FIXTURE_RESULT` with `maxAge: 0`, computed from `fixture.json`
- * independently of this SDK. A non-zero final felt is read as `max_age`. If this expectation
+ * Flat calldata for `EVM_FIXTURE_RESULT` with `maxAge: 0`, written out from the struct in Cairo
+ * `Serde` order (u256 as two felts, low limb first; u64 and u32 as one). A non-zero final felt is read as `max_age`. If this expectation
  * ever needs to change, the Starknet interface changed: re-prove it against the contract
  * (`molpha-starknet`) rather than updating the literal.
  */
@@ -69,8 +72,8 @@ const EVM_FIXTURE_CALLDATA = [
   "0xd1e77cc84607ad575b5f95fdd210aac6", // signature.low
   "0x956e684ea6710c54bb7d5b0b3256e1c2", // signature.high
   "0xec61e25b5a06f0a3f9048356b23e98cf775974b9", // commitment
-  "0x7f0", // signers_bitmap.low
-  "0x0", // signers_bitmap.high
+  "0x7f0", // node_bitmap
+  "0x3", // provider_key_id
   "0x0", // max_age
 ];
 
@@ -92,9 +95,10 @@ describe("Molpha Starknet verifier addresses", () => {
 });
 
 describe("Starknet verifier argument helpers", () => {
-  it("converts commitment and signer bitmap to bigint", () => {
+  it("converts commitment and node bitmap to bigint", () => {
     expect(commitmentAddressToStarknetFelt("00".repeat(19) + "01")).toBe(1n);
-    expect(signersBitmapToStarknetUint256("00".repeat(31) + "01")).toBe(1n);
+    expect(nodeBitmapToStarknetUint64("00".repeat(7) + "01")).toBe(1n);
+    expect(() => nodeBitmapToStarknetUint64("00".repeat(31) + "01")).toThrow(/nodeBitmap/);
   });
 
   it("builds the nested Attestation from an SDK Attestation, in Cairo member order", () => {
@@ -111,7 +115,8 @@ describe("Starknet verifier argument helpers", () => {
       signature: {
         signature: BigInt(`0x${"cc".repeat(32)}`),
         commitment: BigInt(`0x${"dd".repeat(20)}`),
-        signers_bitmap: 1n,
+        node_bitmap: 1n,
+        provider_key_id: 0,
       },
     });
     // Key order is the Cairo `Serde` order; an ABI-aware client may rely on it.
@@ -155,27 +160,28 @@ describe("Starknet verifier argument helpers", () => {
 });
 
 describe("encodeStarknetVerifyCalldata", () => {
-  it("matches the calldata proven against the Cairo verifier for the EVM golden vector", () => {
+  it("flattens the struct in Cairo Serde order", () => {
     const args = buildStarknetVerifierArgs(EVM_FIXTURE_RESULT, { maxAge: 0 });
     expect(encodeStarknetVerifyCalldata(args)).toEqual(EVM_FIXTURE_CALLDATA);
   });
 
-  it("places max_age last and splits u256 values low limb first", () => {
+  it("takes one felt each for the node bitmap and the provider key, and places max_age last", () => {
     const calldata = encodeStarknetVerifyCalldata(
       buildStarknetVerifierArgs(
         {
           ...SAMPLE_RESULT,
           signature: {
             ...SAMPLE_RESULT.signature,
-            signersBitmap: "00".repeat(15) + "01" + "00".repeat(15) + "02",
+            nodeBitmap: "8000000000000001",
+            providerKeyId: 4_294_967_295,
           },
         },
         { maxAge: 3600 },
       ),
     );
     expect(calldata).toHaveLength(13);
-    expect(calldata[10]).toBe("0x2"); // signers_bitmap.low
-    expect(calldata[11]).toBe("0x1"); // signers_bitmap.high
+    expect(calldata[10]).toBe("0x8000000000000001"); // node_bitmap
+    expect(calldata[11]).toBe("0xffffffff"); // provider_key_id
     expect(calldata[12]).toBe("0xe10"); // max_age = 3600
   });
 
@@ -202,6 +208,12 @@ describe("encodeStarknetVerifyCalldata", () => {
     );
     expect(() => encodeStarknetVerifyCalldata(withSignature({ commitment: 1n << 160n }))).toThrow(
       /commitment/,
+    );
+    expect(() => encodeStarknetVerifyCalldata(withSignature({ node_bitmap: 1n << 64n }))).toThrow(
+      /node_bitmap/,
+    );
+    expect(() => encodeStarknetVerifyCalldata(withSignature({ provider_key_id: 2 ** 32 }))).toThrow(
+      /provider_key_id/,
     );
   });
 });

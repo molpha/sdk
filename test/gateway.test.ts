@@ -145,7 +145,8 @@ describe("MolphaGateway.requestSignedData failover", () => {
               signature: {
                 signature: "aa".repeat(32),
                 commitment: "bb".repeat(20),
-                signersBitmap: "00".repeat(31) + "0e",
+                signersBitmap: "0x" + "00".repeat(7) + "0E",
+                providerKeyId: 0,
               },
             },
             value: "100",
@@ -169,7 +170,8 @@ describe("MolphaGateway.requestSignedData failover", () => {
     expect(result.signature).toEqual({
       s: "aa".repeat(32),
       commitmentAddr: "bb".repeat(20),
-      signersBitmap: "00".repeat(31) + "0e",
+      nodeBitmap: "00".repeat(7) + "0e",
+      providerKeyId: 0,
     });
   });
 
@@ -532,7 +534,7 @@ describe("MolphaGateway request auth", () => {
 describe("MolphaGateway round timestamp", () => {
   it("takes the timestamp and signer bitmap from the response", async () => {
     globalThis.fetch = mockFetch({
-      execute: () => completed({ timestamp: 1_750_000_123_000, signersBitmap: "00".repeat(31) + "05" }),
+      execute: () => completed({ timestamp: 1_750_000_123_000, signersBitmap: "00".repeat(7) + "05" }),
     }) as unknown as typeof fetch;
 
     const result = await new MolphaGateway("http://gw1", registry, undefined, SUBSCRIPTION_OWNER).requestSignedData({
@@ -540,7 +542,7 @@ describe("MolphaGateway round timestamp", () => {
       source,
     });
     expect(result.payload.timestamp).toBe(1_750_000_123_000);
-    expect(result.signature.signersBitmap).toBe("00".repeat(31) + "05");
+    expect(result.signature.nodeBitmap).toBe("00".repeat(7) + "05");
   });
 
   it("returns the timestamp exactly as the gateway gave it, without checking it against a grid", async () => {
@@ -557,8 +559,41 @@ describe("MolphaGateway round timestamp", () => {
     }
   });
 
+  it("takes the provider key number from the response", async () => {
+    globalThis.fetch = mockFetch({
+      execute: () => completed({ providerKeyId: 4_294_967_295 }),
+    }) as unknown as typeof fetch;
+    const result = await new MolphaGateway("http://gw1", registry, undefined, SUBSCRIPTION_OWNER).requestSignedData({
+      signaturesRequired: 1,
+      source,
+    });
+    expect(result.signature.providerKeyId).toBe(4_294_967_295);
+  });
+
+  it("refuses signers that are not an 8-byte bitmap and a u32 key number", async () => {
+    const cases: Array<[SignedResponseFields, RegExp]> = [
+      [{ signersBitmap: "00".repeat(31) + "0e" }, /signersBitmap is not an 8-byte hex string/],
+      [{ signersBitmap: "0e" }, /signersBitmap is not an 8-byte hex string/],
+      [{ signersBitmap: "zz".repeat(8) }, /signersBitmap is not an 8-byte hex string/],
+      [{ providerKeyId: -1 }, /providerKeyId is not a u32/],
+      [{ providerKeyId: 1.5 }, /providerKeyId is not a u32/],
+      [{ providerKeyId: 2 ** 32 }, /providerKeyId is not a u32/],
+      [{ providerKeyId: "3" as unknown as number }, /providerKeyId is not a u32/],
+    ];
+    for (const [fields, error] of cases) {
+      globalThis.fetch = mockFetch({ execute: () => completed(fields) }) as unknown as typeof fetch;
+      await expect(
+        new MolphaGateway("http://gw1", registry, undefined, SUBSCRIPTION_OWNER).requestSignedData({
+          signaturesRequired: 1,
+          source,
+          maxRetries: 1,
+        }),
+      ).rejects.toThrow(error);
+    }
+  });
+
   it("refuses a response without the assigned timestamp or the signers", async () => {
-    for (const missing of ["timestamp", "signersBitmap"] as const) {
+    for (const missing of ["timestamp", "signersBitmap", "providerKeyId"] as const) {
       globalThis.fetch = mockFetch({
         execute: () => completed({ [missing]: undefined }),
       }) as unknown as typeof fetch;
@@ -725,7 +760,7 @@ describe("MolphaGateway response validation", () => {
           sourceId: `0x${SOURCE_ID}`,
           timestamp: 5,
           registryVersion: 0,
-          signersBitmap: "00".repeat(31) + "02",
+          signersBitmap: "00".repeat(7) + "02",
           fresh: false,
         }),
     }) as unknown as typeof fetch;
@@ -738,7 +773,7 @@ describe("MolphaGateway response validation", () => {
         timestamp: 5,
         registryVersion: 0,
       },
-      signature: { signersBitmap: "00".repeat(31) + "02" },
+      signature: { nodeBitmap: "00".repeat(7) + "02", providerKeyId: 0 },
       fresh: false,
     });
   });
@@ -1007,7 +1042,7 @@ describe("MolphaGateway.requestSignedData tolerance (median) mode", () => {
       sourceId: TOLERANCE_SOURCE_ID,
       value: "stale-display-value",
       valuePacked: PACKED,
-      signersBitmap: "00".repeat(31) + "0e",
+      signersBitmap: "00".repeat(7) + "0e",
       signaturesRequired: 3,
       ...extra,
     });
@@ -1029,7 +1064,8 @@ describe("MolphaGateway.requestSignedData tolerance (median) mode", () => {
               signature: {
                 signature: "aa".repeat(32),
                 commitment: "bb".repeat(20),
-                signersBitmap: "00".repeat(31) + "0e",
+                signersBitmap: "00".repeat(7) + "0e",
+                providerKeyId: 0,
               },
             },
             value: "stale-display-value",
@@ -1043,7 +1079,7 @@ describe("MolphaGateway.requestSignedData tolerance (median) mode", () => {
 
     expect(result.value).toBe("42150.12345678");
     expect(result.payload.value).toBe(PACKED);
-    expect(result.signature.signersBitmap).toBe("00".repeat(31) + "0e");
+    expect(result.signature.nodeBitmap).toBe("00".repeat(7) + "0e");
   });
 
   it("derives the sourceId from the whole source and forwards the canonical document", async () => {
@@ -1124,7 +1160,7 @@ describe("MolphaGateway.requestSignedData tolerance (median) mode", () => {
     expect(result.value).toBe("42150.12345678");
     expect(result.payload.value).toBe(PACKED);
     // The final signing set comes from the response, not the request's selection bitmap.
-    expect(result.signature.signersBitmap).toBe("00".repeat(31) + "0e");
+    expect(result.signature.nodeBitmap).toBe("00".repeat(7) + "0e");
   });
 
   it("renders negative values", async () => {
@@ -1257,7 +1293,7 @@ describe("MolphaGateway policy outcomes", () => {
       data: {
         attestation: {
           payload: { value, sourceId: S, registryVersion: 4, signaturesRequired: 1, timestamp: 1_700_000_123 },
-          signature: { signature: "aa".repeat(32), commitment: "bb".repeat(20), signersBitmap: "00".repeat(31) + "0e" },
+          signature: { signature: "aa".repeat(32), commitment: "bb".repeat(20), signersBitmap: "00".repeat(7) + "0e", providerKeyId: 0 },
         },
         value: "x",
         fresh: true,

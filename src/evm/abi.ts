@@ -46,10 +46,11 @@ export const MOLPHA_VERIFIER_ABI = [
             components: [
               { name: "signature", type: "bytes32", internalType: "bytes32" },
               { name: "commitment", type: "address", internalType: "address" },
+              { name: "nodeBitmap", type: "uint64", internalType: "uint64" },
               {
-                name: "signersBitmap",
-                type: "uint256",
-                internalType: "uint256",
+                name: "providerKeyId",
+                type: "uint32",
+                internalType: "uint32",
               },
             ],
           },

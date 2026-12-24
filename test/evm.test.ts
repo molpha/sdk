@@ -11,8 +11,8 @@ import {
   buildEvmVerifierArgs,
   encodeEvmVerifyCalldata,
   parseEvmVerifyResult,
-  signersBitmapToDecimal,
-  signersBitmapToUint256,
+  nodeBitmapToDecimal,
+  nodeBitmapToUint64,
   toFixedHex,
 } from "../src/evm/helpers.js";
 
@@ -25,7 +25,8 @@ const SAMPLE_RESULT: Attestation = {
     signaturesRequired: 3,
   },
   signature: {
-    signersBitmap: "00".repeat(31) + "01",
+    nodeBitmap: "00".repeat(7) + "01",
+    providerKeyId: 0,
     s: "cc".repeat(32),
     commitmentAddr: "dd".repeat(20),
   },
@@ -34,9 +35,9 @@ const SAMPLE_RESULT: Attestation = {
 };
 
 /**
- * `molpha-core-contracts/test/fixtures/attestation.json`, case `kindA-int256`: a 12-node,
- * buffer-2 registry at version 12 where `Verifier.verify(attestation, 0)` returns `(true, 0)`
- * (`AttestationFixtureJson.t.sol`).
+ * The inputs of `molpha-core-contracts/test/fixtures/attestation.json`, case `kindA-int256`, with a
+ * provider key named. The contract does not take this struct yet, so the signature is not one it has
+ * verified: the fixture pins the encoding only.
  */
 const EVM_FIXTURE_RESULT: Attestation = {
   payload: {
@@ -47,24 +48,25 @@ const EVM_FIXTURE_RESULT: Attestation = {
     signaturesRequired: 5,
   },
   signature: {
-    /** uint256(339) — bits 0, 1, 4, 6, 8. */
-    signersBitmap: "00".repeat(30) + "0153",
+    /** 339 — node slots 0, 1, 4, 6, 8. */
+    nodeBitmap: "00".repeat(6) + "0153",
+    providerKeyId: 3,
     s: "8d0597c6d418a8c6397ad832cda1ed2d1d55e2777943bb5ca83160ba9118a4fd",
     commitmentAddr: "2D91b53b7DAE92B3731d690efc315f2695Bb0975",
   },
   value: "-1234",
   fresh: true,
 };
-const EVM_FIXTURE_MESSAGE_HASH = "1f081c05ef4dfa658a55dd6e80cd70c34710fce23b771a3422ac079aa09c8da8";
+const EVM_FIXTURE_MESSAGE_HASH = "9b07ceca6c3ef678813581805e74dbbc444e6e62b67d26f87c33a76fc55c99e1";
 
 /**
  * `EVM_FIXTURE_RESULT` with `maxAge: 300`, from Foundry independently of this SDK:
- * `cast calldata "verify(((bytes32,bytes32,uint32,uint8,uint64),(bytes32,address,uint256)),uint64)" ...`.
+ * `cast calldata "verify(((bytes32,bytes32,uint32,uint8,uint64),(bytes32,address,uint64,uint32)),uint64)" ...`.
  * If this ever needs to change, the verifier interface changed — re-derive it from the
- * contract rather than updating the literal.
+ * contract rather than updating the literal. The digest above is `cast keccak` over the packed message.
  */
 const EVM_FIXTURE_CALLDATA =
-  "0x67e2907b" +
+  "0x4b0c99d6" +
   "fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffb2e" + // value
   "a6729f7c91f13795a38aa67f4bc816fae5bef9ffbeb4319c69a9242f2e68cdbc" + // sourceId
   "000000000000000000000000000000000000000000000000000000000000000c" + // registryVersion
@@ -72,11 +74,12 @@ const EVM_FIXTURE_CALLDATA =
   "0000000000000000000000000000000000000000000000000000018bcfe56800" + // timestamp (ms)
   "8d0597c6d418a8c6397ad832cda1ed2d1d55e2777943bb5ca83160ba9118a4fd" + // signature
   "0000000000000000000000002d91b53b7dae92b3731d690efc315f2695bb0975" + // commitment
-  "0000000000000000000000000000000000000000000000000000000000000153" + // signersBitmap
+  "0000000000000000000000000000000000000000000000000000000000000153" + // nodeBitmap
+  "0000000000000000000000000000000000000000000000000000000000000003" + // providerKeyId
   "000000000000000000000000000000000000000000000000000000000000012c"; // maxAge
 
 const VERIFY_SIGNATURE =
-  "verify(((bytes32,bytes32,uint32,uint8,uint64),(bytes32,address,uint256)),uint64)";
+  "verify(((bytes32,bytes32,uint32,uint8,uint64),(bytes32,address,uint64,uint32)),uint64)";
 
 describe("MOLPHA verifier address", () => {
   it("exports a 0x-prefixed 20-byte address from the active deployment profile", () => {
@@ -88,9 +91,9 @@ describe("MOLPHA_VERIFIER_ABI", () => {
   it("declares verify(Attestation, uint64) -> (bool, uint8)", () => {
     const verify = MOLPHA_VERIFIER_ABI.find((e) => e.type === "function" && e.name === "verify");
     expect(verify).toBeDefined();
-    expect(toFunctionSelector(verify!)).toBe("0x67e2907b");
+    expect(toFunctionSelector(verify!)).toBe("0x4b0c99d6");
     expect(`0x${bytesToHex(keccak_256(utf8(VERIFY_SIGNATURE)).subarray(0, 4))}`).toBe(
-      "0x67e2907b",
+      "0x4b0c99d6",
     );
   });
 
@@ -113,10 +116,11 @@ describe("toFixedHex", () => {
   });
 });
 
-describe("signersBitmap conversion", () => {
-  it("converts a 32-byte bitmap to uint256", () => {
-    expect(signersBitmapToUint256("00".repeat(31) + "01")).toBe(1n);
-    expect(signersBitmapToDecimal("00".repeat(31) + "01")).toBe("1");
+describe("nodeBitmap conversion", () => {
+  it("converts an 8-byte bitmap to uint64", () => {
+    expect(nodeBitmapToUint64("00".repeat(7) + "01")).toBe(1n);
+    expect(nodeBitmapToDecimal("80" + "00".repeat(7))).toBe("9223372036854775808");
+    expect(() => nodeBitmapToUint64("00".repeat(31) + "01")).toThrow(/nodeBitmap/);
   });
 });
 
@@ -135,7 +139,8 @@ describe("buildEvmVerifierArgs", () => {
       signature: {
         signature: `0x${"cc".repeat(32)}`,
         commitment: `0x${"dd".repeat(20)}`,
-        signersBitmap: 1n,
+        nodeBitmap: 1n,
+        providerKeyId: 0,
       },
     });
     expect(Object.keys(attestation.payload)).toEqual([
@@ -175,13 +180,15 @@ describe("buildEvmVerifierArgs", () => {
     expect(() => build({}, {}, -1)).toThrow(/maxAge/);
     expect(() => build({}, {}, 1n << 64n)).toThrow(/maxAge/);
     expect(() => build({}, { commitmentAddr: "dd".repeat(21) })).toThrow(/commitment/);
+    expect(() => build({}, { nodeBitmap: "00".repeat(32) })).toThrow(/nodeBitmap/);
+    expect(() => build({}, { providerKeyId: 2 ** 32 })).toThrow(/providerKeyId/);
   });
 });
 
 describe("encodeEvmVerifyCalldata", () => {
   const args = buildEvmVerifierArgs(EVM_FIXTURE_RESULT, { maxAge: 300 });
 
-  it("matches calldata computed independently by Foundry for the contract fixture", () => {
+  it("matches calldata computed independently by Foundry", () => {
     expect(encodeEvmVerifyCalldata(args)).toBe(EVM_FIXTURE_CALLDATA);
   });
 
@@ -223,9 +230,15 @@ describe("encodeEvmVerifyCalldata", () => {
     expect(() =>
       encodeEvmVerifyCalldata({
         ...args,
-        attestation: { payload, signature: { ...signature, signersBitmap: 1n << 256n } },
+        attestation: { payload, signature: { ...signature, nodeBitmap: 1n << 64n } },
       }),
-    ).toThrow(/signersBitmap/);
+    ).toThrow(/nodeBitmap/);
+    expect(() =>
+      encodeEvmVerifyCalldata({
+        ...args,
+        attestation: { payload, signature: { ...signature, providerKeyId: 2 ** 32 } },
+      }),
+    ).toThrow(/providerKeyId/);
     expect(() =>
       encodeEvmVerifyCalldata({
         ...args,

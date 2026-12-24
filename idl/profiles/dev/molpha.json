@@ -8,6 +8,207 @@
   },
   "instructions": [
     {
+      "name": "activate_member",
+      "discriminator": [
+        5,
+        114,
+        217,
+        5,
+        226,
+        191,
+        32,
+        133
+      ],
+      "accounts": [
+        {
+          "name": "caller",
+          "docs": [
+            "Pays for the new registry version, or for the `ProviderKey`."
+          ],
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "protocol_config",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  109,
+                  111,
+                  108,
+                  112,
+                  104,
+                  97,
+                  95,
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "registry_state",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  109,
+                  111,
+                  108,
+                  112,
+                  104,
+                  97,
+                  95,
+                  114,
+                  101,
+                  103,
+                  105,
+                  115,
+                  116,
+                  114,
+                  121
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "current_registry",
+          "docs": [
+            "The current registry version. For a node; omit it for the other kinds."
+          ],
+          "writable": true,
+          "optional": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  109,
+                  111,
+                  108,
+                  112,
+                  104,
+                  97,
+                  95,
+                  114,
+                  101,
+                  103,
+                  105,
+                  115,
+                  116,
+                  114,
+                  121
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "registry_state.current_version",
+                "account": "RegistryState"
+              }
+            ]
+          }
+        },
+        {
+          "name": "new_registry",
+          "docs": [
+            "For a node; omit it for the other kinds."
+          ],
+          "writable": true,
+          "optional": true
+        },
+        {
+          "name": "provider_key",
+          "docs": [
+            "For a provider or the Molpha signer; omit it for a node."
+          ],
+          "writable": true,
+          "optional": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  109,
+                  111,
+                  108,
+                  112,
+                  104,
+                  97,
+                  95,
+                  112,
+                  114,
+                  111,
+                  118,
+                  105,
+                  100,
+                  101,
+                  114,
+                  95,
+                  107,
+                  101,
+                  121
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "registry_state.next_provider_key_id",
+                "account": "RegistryState"
+              }
+            ]
+          }
+        },
+        {
+          "name": "member",
+          "docs": [
+            "The waiting member, or the frozen node."
+          ],
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  109,
+                  111,
+                  108,
+                  112,
+                  104,
+                  97,
+                  95,
+                  109,
+                  101,
+                  109,
+                  98,
+                  101,
+                  114
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "member.id",
+                "account": "Member"
+              }
+            ]
+          }
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": []
+    },
+    {
       "name": "add_delegate",
       "discriminator": [
         3,
@@ -180,6 +381,273 @@
       ]
     },
     {
+      "name": "add_provider_key",
+      "discriminator": [
+        246,
+        154,
+        109,
+        197,
+        65,
+        191,
+        93,
+        242
+      ],
+      "accounts": [
+        {
+          "name": "authority",
+          "docs": [
+            "The provider's authority. Pays for the new key's two accounts."
+          ],
+          "writable": true,
+          "signer": true,
+          "relations": [
+            "member"
+          ]
+        },
+        {
+          "name": "registry_state",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  109,
+                  111,
+                  108,
+                  112,
+                  104,
+                  97,
+                  95,
+                  114,
+                  101,
+                  103,
+                  105,
+                  115,
+                  116,
+                  114,
+                  121
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "member",
+          "docs": [
+            "The provider, or the Molpha signer."
+          ],
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  109,
+                  111,
+                  108,
+                  112,
+                  104,
+                  97,
+                  95,
+                  109,
+                  101,
+                  109,
+                  98,
+                  101,
+                  114
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "member.id",
+                "account": "Member"
+              }
+            ]
+          }
+        },
+        {
+          "name": "current_key",
+          "docs": [
+            "The active key that signed the proof."
+          ],
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  109,
+                  111,
+                  108,
+                  112,
+                  104,
+                  97,
+                  95,
+                  112,
+                  114,
+                  111,
+                  118,
+                  105,
+                  100,
+                  101,
+                  114,
+                  95,
+                  107,
+                  101,
+                  121
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "current_key.key_id",
+                "account": "ProviderKey"
+              }
+            ]
+          }
+        },
+        {
+          "name": "provider_key",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  109,
+                  111,
+                  108,
+                  112,
+                  104,
+                  97,
+                  95,
+                  112,
+                  114,
+                  111,
+                  118,
+                  105,
+                  100,
+                  101,
+                  114,
+                  95,
+                  107,
+                  101,
+                  121
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "registry_state.next_provider_key_id",
+                "account": "RegistryState"
+              }
+            ]
+          }
+        },
+        {
+          "name": "key_x_claim",
+          "docs": [
+            "Reserves the key's x coordinate, so a duplicate or negated key cannot be added."
+          ],
+          "writable": true
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "proof",
+          "type": {
+            "defined": {
+              "name": "KeyRotationProof"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "cancel_addition",
+      "discriminator": [
+        126,
+        227,
+        184,
+        171,
+        51,
+        232,
+        249,
+        177
+      ],
+      "accounts": [
+        {
+          "name": "caller",
+          "docs": [
+            "The protocol authority or the member's own."
+          ],
+          "signer": true
+        },
+        {
+          "name": "protocol_config",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  109,
+                  111,
+                  108,
+                  112,
+                  104,
+                  97,
+                  95,
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "member",
+          "docs": [
+            "The waiting member."
+          ],
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  109,
+                  111,
+                  108,
+                  112,
+                  104,
+                  97,
+                  95,
+                  109,
+                  101,
+                  109,
+                  98,
+                  101,
+                  114
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "member.id",
+                "account": "Member"
+              }
+            ]
+          }
+        }
+      ],
+      "args": []
+    },
+    {
       "name": "claim_node_rewards",
       "discriminator": [
         151,
@@ -197,7 +665,7 @@
           "writable": true,
           "signer": true,
           "relations": [
-            "node"
+            "member"
           ]
         },
         {
@@ -227,7 +695,7 @@
           }
         },
         {
-          "name": "node",
+          "name": "member",
           "writable": true,
           "pda": {
             "seeds": [
@@ -241,15 +709,18 @@
                   104,
                   97,
                   95,
-                  110,
-                  111,
-                  100,
-                  101
+                  109,
+                  101,
+                  109,
+                  98,
+                  101,
+                  114
                 ]
               },
               {
                 "kind": "account",
-                "path": "authority"
+                "path": "member.id",
+                "account": "Member"
               }
             ]
           }
@@ -651,12 +1122,12 @@
         {
           "name": "authority",
           "docs": [
-            "The node owner, or the provider authority. Pays for the new registry version."
+            "The member's authority. Pays for the new registry version."
           ],
           "writable": true,
           "signer": true,
           "relations": [
-            "provider"
+            "member"
           ]
         },
         {
@@ -714,7 +1185,11 @@
         },
         {
           "name": "current_registry",
+          "docs": [
+            "The current registry version. For a node; omit it for a provider."
+          ],
           "writable": true,
+          "optional": true,
           "pda": {
             "seeds": [
               {
@@ -748,75 +1223,15 @@
         {
           "name": "new_registry",
           "docs": [
-            "`extend_registry` allocated, and writes the snapshot."
+            "For a node; omit it for a provider."
           ],
           "writable": true,
-          "pda": {
-            "seeds": [
-              {
-                "kind": "const",
-                "value": [
-                  109,
-                  111,
-                  108,
-                  112,
-                  104,
-                  97,
-                  95,
-                  114,
-                  101,
-                  103,
-                  105,
-                  115,
-                  116,
-                  114,
-                  121
-                ]
-              },
-              {
-                "kind": "account",
-                "path": "registry_state.next_version",
-                "account": "RegistryState"
-              }
-            ]
-          }
+          "optional": true
         },
         {
-          "name": "node",
+          "name": "provider_key",
           "docs": [
-            "The node to deactivate; omit it when a provider leaves."
-          ],
-          "writable": true,
-          "optional": true,
-          "pda": {
-            "seeds": [
-              {
-                "kind": "const",
-                "value": [
-                  109,
-                  111,
-                  108,
-                  112,
-                  104,
-                  97,
-                  95,
-                  110,
-                  111,
-                  100,
-                  101
-                ]
-              },
-              {
-                "kind": "arg",
-                "path": "node_owner"
-              }
-            ]
-          }
-        },
-        {
-          "name": "provider",
-          "docs": [
-            "The provider to eject; omit it when a node leaves."
+            "The provider's active key; omit it for a node."
           ],
           "writable": true,
           "optional": true,
@@ -839,13 +1254,92 @@
                   105,
                   100,
                   101,
+                  114,
+                  95,
+                  107,
+                  101,
+                  121
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "provider_key.key_id",
+                "account": "ProviderKey"
+              }
+            ]
+          }
+        },
+        {
+          "name": "other_provider_key",
+          "docs": [
+            "The provider's other active key, when it is in the middle of a rotation."
+          ],
+          "writable": true,
+          "optional": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  109,
+                  111,
+                  108,
+                  112,
+                  104,
+                  97,
+                  95,
+                  112,
+                  114,
+                  111,
+                  118,
+                  105,
+                  100,
+                  101,
+                  114,
+                  95,
+                  107,
+                  101,
+                  121
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "other_provider_key.key_id",
+                "account": "ProviderKey"
+              }
+            ]
+          }
+        },
+        {
+          "name": "member",
+          "docs": [
+            "The member that leaves."
+          ],
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  109,
+                  111,
+                  108,
+                  112,
+                  104,
+                  97,
+                  95,
+                  109,
+                  101,
+                  109,
+                  98,
+                  101,
                   114
                 ]
               },
               {
                 "kind": "account",
-                "path": "provider.id",
-                "account": "Provider"
+                "path": "member.id",
+                "account": "Member"
               }
             ]
           }
@@ -855,134 +1349,7 @@
           "address": "11111111111111111111111111111111"
         }
       ],
-      "args": [
-        {
-          "name": "node_owner",
-          "type": "pubkey"
-        }
-      ]
-    },
-    {
-      "name": "extend_registry",
-      "discriminator": [
-        180,
-        169,
-        56,
-        232,
-        182,
-        173,
-        113,
-        23
-      ],
-      "accounts": [
-        {
-          "name": "payer",
-          "writable": true,
-          "signer": true
-        },
-        {
-          "name": "registry_state",
-          "pda": {
-            "seeds": [
-              {
-                "kind": "const",
-                "value": [
-                  109,
-                  111,
-                  108,
-                  112,
-                  104,
-                  97,
-                  95,
-                  114,
-                  101,
-                  103,
-                  105,
-                  115,
-                  116,
-                  114,
-                  121
-                ]
-              }
-            ]
-          }
-        },
-        {
-          "name": "current_registry",
-          "pda": {
-            "seeds": [
-              {
-                "kind": "const",
-                "value": [
-                  109,
-                  111,
-                  108,
-                  112,
-                  104,
-                  97,
-                  95,
-                  114,
-                  101,
-                  103,
-                  105,
-                  115,
-                  116,
-                  114,
-                  121
-                ]
-              },
-              {
-                "kind": "account",
-                "path": "registry_state.current_version",
-                "account": "RegistryState"
-              }
-            ]
-          }
-        },
-        {
-          "name": "new_registry",
-          "writable": true,
-          "pda": {
-            "seeds": [
-              {
-                "kind": "const",
-                "value": [
-                  109,
-                  111,
-                  108,
-                  112,
-                  104,
-                  97,
-                  95,
-                  114,
-                  101,
-                  103,
-                  105,
-                  115,
-                  116,
-                  114,
-                  121
-                ]
-              },
-              {
-                "kind": "account",
-                "path": "registry_state.next_version",
-                "account": "RegistryState"
-              }
-            ]
-          }
-        },
-        {
-          "name": "system_program",
-          "address": "11111111111111111111111111111111"
-        }
-      ],
-      "args": [
-        {
-          "name": "members",
-          "type": "u16"
-        }
-      ]
+      "args": []
     },
     {
       "name": "extend_subscription",
@@ -1779,7 +2146,7 @@
         {
           "name": "authority",
           "docs": [
-            "The protocol authority: every member, node or provider, is admitted with its signature."
+            "The protocol authority: every member registers with its signature."
           ],
           "signer": true,
           "relations": [
@@ -1789,8 +2156,7 @@
         {
           "name": "node_owner",
           "docs": [
-            "The node owner, or the provider authority. Pays the rent of the member, its key claim and",
-            "the registry version, and (a node) the deposit."
+            "The member's authority. Pays the rent of every account this creates, and a node's deposit."
           ],
           "writable": true,
           "signer": true
@@ -1849,7 +2215,10 @@
           }
         },
         {
-          "name": "current_registry",
+          "name": "member",
+          "docs": [
+            "The member being registered, at the next member id."
+          ],
           "writable": true,
           "pda": {
             "seeds": [
@@ -1863,124 +2232,17 @@
                   104,
                   97,
                   95,
-                  114,
+                  109,
                   101,
-                  103,
-                  105,
-                  115,
-                  116,
-                  114,
-                  121
-                ]
-              },
-              {
-                "kind": "account",
-                "path": "registry_state.current_version",
-                "account": "RegistryState"
-              }
-            ]
-          }
-        },
-        {
-          "name": "new_registry",
-          "docs": [
-            "`extend_registry` allocated, and writes the snapshot."
-          ],
-          "writable": true,
-          "pda": {
-            "seeds": [
-              {
-                "kind": "const",
-                "value": [
                   109,
-                  111,
-                  108,
-                  112,
-                  104,
-                  97,
-                  95,
-                  114,
-                  101,
-                  103,
-                  105,
-                  115,
-                  116,
-                  114,
-                  121
-                ]
-              },
-              {
-                "kind": "account",
-                "path": "registry_state.next_version",
-                "account": "RegistryState"
-              }
-            ]
-          }
-        },
-        {
-          "name": "node",
-          "docs": [
-            "The node being registered; omit it for a provider."
-          ],
-          "writable": true,
-          "optional": true,
-          "pda": {
-            "seeds": [
-              {
-                "kind": "const",
-                "value": [
-                  109,
-                  111,
-                  108,
-                  112,
-                  104,
-                  97,
-                  95,
-                  110,
-                  111,
-                  100,
-                  101
-                ]
-              },
-              {
-                "kind": "account",
-                "path": "node_owner"
-              }
-            ]
-          }
-        },
-        {
-          "name": "provider",
-          "docs": [
-            "The provider being registered, at the next provider id; omit it for a node."
-          ],
-          "writable": true,
-          "optional": true,
-          "pda": {
-            "seeds": [
-              {
-                "kind": "const",
-                "value": [
-                  109,
-                  111,
-                  108,
-                  112,
-                  104,
-                  97,
-                  95,
-                  112,
-                  114,
-                  111,
-                  118,
-                  105,
-                  100,
+                  98,
                   101,
                   114
                 ]
               },
               {
                 "kind": "account",
-                "path": "registry_state.next_provider_id",
+                "path": "registry_state.next_member_id",
                 "account": "RegistryState"
               }
             ]
@@ -1989,15 +2251,14 @@
         {
           "name": "key_x_claim",
           "docs": [
-            "Reserves the key's x coordinate, so a duplicate or negated key (a node's or a provider's)",
-            "cannot be registered."
+            "Reserves the key's x coordinate, so a duplicate or negated key cannot be registered."
           ],
           "writable": true
         },
         {
           "name": "owner_usdc",
           "docs": [
-            "The node owner's USDC, which pays the deposit; omit it for a provider."
+            "The node owner's USDC, which pays the deposit; omit it for the other kinds."
           ],
           "writable": true,
           "optional": true,
@@ -2059,7 +2320,7 @@
         {
           "name": "node_deposit_vault",
           "docs": [
-            "The node-deposit vault; omit it for a provider."
+            "The node-deposit vault; omit it for the other kinds."
           ],
           "writable": true,
           "optional": true,
@@ -2137,185 +2398,6 @@
           }
         }
       ]
-    },
-    {
-      "name": "reinstate_node",
-      "discriminator": [
-        13,
-        253,
-        148,
-        213,
-        56,
-        50,
-        49,
-        121
-      ],
-      "accounts": [
-        {
-          "name": "caller",
-          "docs": [
-            "Permissionless after `frozen_until`; authority may reinstate earlier."
-          ],
-          "writable": true,
-          "signer": true
-        },
-        {
-          "name": "protocol_config",
-          "pda": {
-            "seeds": [
-              {
-                "kind": "const",
-                "value": [
-                  109,
-                  111,
-                  108,
-                  112,
-                  104,
-                  97,
-                  95,
-                  99,
-                  111,
-                  110,
-                  102,
-                  105,
-                  103
-                ]
-              }
-            ]
-          }
-        },
-        {
-          "name": "registry_state",
-          "writable": true,
-          "pda": {
-            "seeds": [
-              {
-                "kind": "const",
-                "value": [
-                  109,
-                  111,
-                  108,
-                  112,
-                  104,
-                  97,
-                  95,
-                  114,
-                  101,
-                  103,
-                  105,
-                  115,
-                  116,
-                  114,
-                  121
-                ]
-              }
-            ]
-          }
-        },
-        {
-          "name": "current_registry",
-          "writable": true,
-          "pda": {
-            "seeds": [
-              {
-                "kind": "const",
-                "value": [
-                  109,
-                  111,
-                  108,
-                  112,
-                  104,
-                  97,
-                  95,
-                  114,
-                  101,
-                  103,
-                  105,
-                  115,
-                  116,
-                  114,
-                  121
-                ]
-              },
-              {
-                "kind": "account",
-                "path": "registry_state.current_version",
-                "account": "RegistryState"
-              }
-            ]
-          }
-        },
-        {
-          "name": "new_registry",
-          "docs": [
-            "`extend_registry` allocated, and writes the snapshot."
-          ],
-          "writable": true,
-          "pda": {
-            "seeds": [
-              {
-                "kind": "const",
-                "value": [
-                  109,
-                  111,
-                  108,
-                  112,
-                  104,
-                  97,
-                  95,
-                  114,
-                  101,
-                  103,
-                  105,
-                  115,
-                  116,
-                  114,
-                  121
-                ]
-              },
-              {
-                "kind": "account",
-                "path": "registry_state.next_version",
-                "account": "RegistryState"
-              }
-            ]
-          }
-        },
-        {
-          "name": "node",
-          "writable": true,
-          "pda": {
-            "seeds": [
-              {
-                "kind": "const",
-                "value": [
-                  109,
-                  111,
-                  108,
-                  112,
-                  104,
-                  97,
-                  95,
-                  110,
-                  111,
-                  100,
-                  101
-                ]
-              },
-              {
-                "kind": "account",
-                "path": "node.authority",
-                "account": "Node"
-              }
-            ]
-          }
-        },
-        {
-          "name": "system_program",
-          "address": "11111111111111111111111111111111"
-        }
-      ],
-      "args": []
     },
     {
       "name": "remove_delegate",
@@ -2420,6 +2502,134 @@
       ]
     },
     {
+      "name": "revoke_provider_key",
+      "discriminator": [
+        1,
+        20,
+        201,
+        82,
+        26,
+        204,
+        84,
+        191
+      ],
+      "accounts": [
+        {
+          "name": "authority",
+          "docs": [
+            "The provider's authority."
+          ],
+          "signer": true,
+          "relations": [
+            "member"
+          ]
+        },
+        {
+          "name": "registry_state",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  109,
+                  111,
+                  108,
+                  112,
+                  104,
+                  97,
+                  95,
+                  114,
+                  101,
+                  103,
+                  105,
+                  115,
+                  116,
+                  114,
+                  121
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "member",
+          "docs": [
+            "The provider, or the Molpha signer."
+          ],
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  109,
+                  111,
+                  108,
+                  112,
+                  104,
+                  97,
+                  95,
+                  109,
+                  101,
+                  109,
+                  98,
+                  101,
+                  114
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "member.id",
+                "account": "Member"
+              }
+            ]
+          }
+        },
+        {
+          "name": "provider_key",
+          "docs": [
+            "The key to revoke."
+          ],
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  109,
+                  111,
+                  108,
+                  112,
+                  104,
+                  97,
+                  95,
+                  112,
+                  114,
+                  111,
+                  118,
+                  105,
+                  100,
+                  101,
+                  114,
+                  95,
+                  107,
+                  101,
+                  121
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "provider_key.key_id",
+                "account": "ProviderKey"
+              }
+            ]
+          }
+        }
+      ],
+      "args": []
+    },
+    {
       "name": "rotate_node_key",
       "discriminator": [
         179,
@@ -2435,8 +2645,7 @@
         {
           "name": "node_owner",
           "docs": [
-            "The node authority, or the provider authority. Pays for the new registry version and the",
-            "new key's claim."
+            "The node's authority. Pays for the new registry version and the new key's claim."
           ],
           "writable": true,
           "signer": true
@@ -2529,9 +2738,109 @@
         },
         {
           "name": "new_registry",
+          "writable": true
+        },
+        {
+          "name": "member",
           "docs": [
-            "`extend_registry` allocated, and writes the snapshot."
+            "The node whose key rotates."
           ],
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  109,
+                  111,
+                  108,
+                  112,
+                  104,
+                  97,
+                  95,
+                  109,
+                  101,
+                  109,
+                  98,
+                  101,
+                  114
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "member.id",
+                "account": "Member"
+              }
+            ]
+          }
+        },
+        {
+          "name": "key_x_claim",
+          "writable": true
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "proof",
+          "type": {
+            "defined": {
+              "name": "KeyRotationProof"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "set_admission_delay",
+      "discriminator": [
+        66,
+        225,
+        146,
+        163,
+        160,
+        151,
+        90,
+        81
+      ],
+      "accounts": [
+        {
+          "name": "authority",
+          "signer": true,
+          "relations": [
+            "protocol_config"
+          ]
+        },
+        {
+          "name": "protocol_config",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  109,
+                  111,
+                  108,
+                  112,
+                  104,
+                  97,
+                  95,
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "registry_state",
           "writable": true,
           "pda": {
             "seeds": [
@@ -2554,101 +2863,15 @@
                   114,
                   121
                 ]
-              },
-              {
-                "kind": "account",
-                "path": "registry_state.next_version",
-                "account": "RegistryState"
               }
             ]
           }
-        },
-        {
-          "name": "node",
-          "docs": [
-            "The node whose key rotates; omit it when a provider rotates."
-          ],
-          "writable": true,
-          "optional": true,
-          "pda": {
-            "seeds": [
-              {
-                "kind": "const",
-                "value": [
-                  109,
-                  111,
-                  108,
-                  112,
-                  104,
-                  97,
-                  95,
-                  110,
-                  111,
-                  100,
-                  101
-                ]
-              },
-              {
-                "kind": "account",
-                "path": "node_owner"
-              }
-            ]
-          }
-        },
-        {
-          "name": "provider",
-          "docs": [
-            "The provider whose key rotates; omit it when a node rotates. It must be in the registry."
-          ],
-          "writable": true,
-          "optional": true,
-          "pda": {
-            "seeds": [
-              {
-                "kind": "const",
-                "value": [
-                  109,
-                  111,
-                  108,
-                  112,
-                  104,
-                  97,
-                  95,
-                  112,
-                  114,
-                  111,
-                  118,
-                  105,
-                  100,
-                  101,
-                  114
-                ]
-              },
-              {
-                "kind": "account",
-                "path": "provider.id",
-                "account": "Provider"
-              }
-            ]
-          }
-        },
-        {
-          "name": "key_x_claim",
-          "writable": true
-        },
-        {
-          "name": "system_program",
-          "address": "11111111111111111111111111111111"
         }
       ],
       "args": [
         {
-          "name": "proof",
-          "type": {
-            "defined": {
-              "name": "KeyRotationProof"
-            }
-          }
+          "name": "delay_seconds",
+          "type": "u32"
         }
       ]
     },
@@ -2756,6 +2979,17 @@
           }
         },
         {
+          "name": "provider_key_a",
+          "docs": [
+            "The verifier checks the owner, the type and the key id inside."
+          ],
+          "optional": true
+        },
+        {
+          "name": "provider_key_b",
+          "optional": true
+        },
+        {
           "name": "current_registry",
           "writable": true,
           "pda": {
@@ -2790,39 +3024,7 @@
         },
         {
           "name": "new_registry",
-          "docs": [
-            "`extend_registry` allocated, and writes the snapshot."
-          ],
-          "writable": true,
-          "pda": {
-            "seeds": [
-              {
-                "kind": "const",
-                "value": [
-                  109,
-                  111,
-                  108,
-                  112,
-                  104,
-                  97,
-                  95,
-                  114,
-                  101,
-                  103,
-                  105,
-                  115,
-                  116,
-                  114,
-                  121
-                ]
-              },
-              {
-                "kind": "account",
-                "path": "registry_state.next_version",
-                "account": "RegistryState"
-              }
-            ]
-          }
+          "writable": true
         },
         {
           "name": "punishment_case",
@@ -3106,6 +3308,13 @@
           }
         },
         {
+          "name": "provider_key",
+          "docs": [
+            "checks the owner, the type and the key id inside."
+          ],
+          "optional": true
+        },
+        {
           "name": "feed",
           "writable": true,
           "pda": {
@@ -3255,6 +3464,13 @@
               }
             ]
           }
+        },
+        {
+          "name": "provider_key",
+          "docs": [
+            "checks the owner, the type and the key id inside."
+          ],
+          "optional": true
         },
         {
           "name": "epoch_state",
@@ -3731,7 +3947,6 @@
       "accounts": [
         {
           "name": "authority",
-          "writable": true,
           "signer": true,
           "relations": [
             "protocol_config"
@@ -3791,17 +4006,16 @@
         {
           "name": "node_owner",
           "docs": [
-            "The node owner, or the provider authority."
+            "The member's authority."
           ],
           "signer": true
         },
         {
-          "name": "node",
+          "name": "member",
           "docs": [
-            "The node that moves; omit it for a provider."
+            "The member that moves."
           ],
           "writable": true,
-          "optional": true,
           "pda": {
             "seeds": [
               {
@@ -3814,52 +4028,18 @@
                   104,
                   97,
                   95,
-                  110,
-                  111,
-                  100,
-                  101
-                ]
-              },
-              {
-                "kind": "account",
-                "path": "node_owner"
-              }
-            ]
-          }
-        },
-        {
-          "name": "provider",
-          "docs": [
-            "The provider whose libp2p identity changes; omit it for a node."
-          ],
-          "writable": true,
-          "optional": true,
-          "pda": {
-            "seeds": [
-              {
-                "kind": "const",
-                "value": [
                   109,
-                  111,
-                  108,
-                  112,
-                  104,
-                  97,
-                  95,
-                  112,
-                  114,
-                  111,
-                  118,
-                  105,
-                  100,
+                  101,
+                  109,
+                  98,
                   101,
                   114
                 ]
               },
               {
                 "kind": "account",
-                "path": "provider.id",
-                "account": "Provider"
+                "path": "member.id",
+                "account": "Member"
               }
             ]
           }
@@ -3953,6 +4133,9 @@
       "accounts": [
         {
           "name": "authority",
+          "docs": [
+            "Pays for the new registry version, when there is one."
+          ],
           "writable": true,
           "signer": true,
           "relations": [
@@ -3961,6 +4144,7 @@
         },
         {
           "name": "protocol_config",
+          "writable": true,
           "pda": {
             "seeds": [
               {
@@ -4047,39 +4231,7 @@
         },
         {
           "name": "new_registry",
-          "docs": [
-            "`extend_registry` allocated, and writes the snapshot."
-          ],
-          "writable": true,
-          "pda": {
-            "seeds": [
-              {
-                "kind": "const",
-                "value": [
-                  109,
-                  111,
-                  108,
-                  112,
-                  104,
-                  97,
-                  95,
-                  114,
-                  101,
-                  103,
-                  105,
-                  115,
-                  116,
-                  114,
-                  121
-                ]
-              },
-              {
-                "kind": "account",
-                "path": "registry_state.next_version",
-                "account": "RegistryState"
-              }
-            ]
-          }
+          "writable": true
         },
         {
           "name": "system_program",
@@ -4087,6 +4239,10 @@
         }
       ],
       "args": [
+        {
+          "name": "min_signers",
+          "type": "u8"
+        },
         {
           "name": "redundancy_buffer",
           "type": "u8"
@@ -4109,7 +4265,10 @@
         {
           "name": "authority",
           "writable": true,
-          "signer": true
+          "signer": true,
+          "relations": [
+            "member"
+          ]
         },
         {
           "name": "protocol_config",
@@ -4137,7 +4296,7 @@
           }
         },
         {
-          "name": "node",
+          "name": "member",
           "writable": true,
           "pda": {
             "seeds": [
@@ -4151,15 +4310,18 @@
                   104,
                   97,
                   95,
-                  110,
-                  111,
-                  100,
-                  101
+                  109,
+                  101,
+                  109,
+                  98,
+                  101,
+                  114
                 ]
               },
               {
                 "kind": "account",
-                "path": "authority"
+                "path": "member.id",
+                "account": "Member"
               }
             ]
           }
@@ -4510,16 +4672,16 @@
       ]
     },
     {
-      "name": "Node",
+      "name": "Member",
       "discriminator": [
-        208,
-        53,
-        1,
-        3,
-        49,
-        122,
-        180,
-        49
+        54,
+        19,
+        162,
+        21,
+        29,
+        166,
+        17,
+        198
       ]
     },
     {
@@ -4549,16 +4711,16 @@
       ]
     },
     {
-      "name": "Provider",
+      "name": "ProviderKey",
       "discriminator": [
-        164,
-        180,
-        71,
-        17,
-        75,
-        216,
-        80,
-        195
+        36,
+        40,
+        148,
+        211,
+        6,
+        127,
+        190,
+        71
       ]
     },
     {
@@ -4628,6 +4790,45 @@
     }
   ],
   "events": [
+    {
+      "name": "AdditionCancelled",
+      "discriminator": [
+        90,
+        6,
+        169,
+        220,
+        106,
+        50,
+        120,
+        52
+      ]
+    },
+    {
+      "name": "AdditionQueued",
+      "discriminator": [
+        131,
+        204,
+        7,
+        221,
+        75,
+        227,
+        239,
+        226
+      ]
+    },
+    {
+      "name": "AdmissionDelaySet",
+      "discriminator": [
+        215,
+        103,
+        198,
+        141,
+        50,
+        205,
+        30,
+        39
+      ]
+    },
     {
       "name": "DelegateAdded",
       "discriminator": [
@@ -4928,16 +5129,29 @@
       ]
     },
     {
-      "name": "ProviderKeyRotated",
+      "name": "ProviderKeyAdded",
       "discriminator": [
-        40,
-        171,
-        214,
-        207,
-        18,
-        165,
-        198,
-        6
+        108,
+        162,
+        189,
+        245,
+        217,
+        186,
+        239,
+        107
+      ]
+    },
+    {
+      "name": "ProviderKeyRevoked",
+      "discriminator": [
+        9,
+        63,
+        41,
+        160,
+        230,
+        96,
+        158,
+        101
       ]
     },
     {
@@ -4967,29 +5181,29 @@
       ]
     },
     {
-      "name": "RegistryExtended",
+      "name": "RegistryPolicyUpdated",
       "discriminator": [
-        58,
-        3,
-        219,
-        65,
-        196,
-        22,
-        123,
-        216
+        186,
+        255,
+        29,
+        176,
+        33,
+        76,
+        19,
+        178
       ]
     },
     {
-      "name": "RegistryUpdated",
+      "name": "RegistryPublished",
       "discriminator": [
-        152,
-        3,
-        201,
-        176,
-        91,
-        63,
-        47,
-        83
+        41,
+        159,
+        192,
+        43,
+        137,
+        74,
+        89,
+        255
       ]
     },
     {
@@ -5113,12 +5327,12 @@
     {
       "code": 6005,
       "name": "UnauthorizedNodeAuthority",
-      "msg": "Caller is not node.owner or registry.authority"
+      "msg": "the signer is not the authority of this member"
     },
     {
       "code": 6006,
       "name": "NodeCapExceeded",
-      "msg": "pending_node_count >= registry.node_count or node_index_hint >= registry.node_count"
+      "msg": "the registry has no free node slot"
     },
     {
       "code": 6007,
@@ -5128,7 +5342,7 @@
     {
       "code": 6008,
       "name": "NodeNotActive",
-      "msg": "Instruction requires Active node status"
+      "msg": "the member is not active"
     },
     {
       "code": 6009,
@@ -5153,7 +5367,7 @@
     {
       "code": 6013,
       "name": "RegistryPolicyUnchanged",
-      "msg": "new redundancy buffer must differ from the current registry policy"
+      "msg": "min_signers or the redundancy buffer must differ from the current policy"
     },
     {
       "code": 6014,
@@ -5183,7 +5397,7 @@
     {
       "code": 6019,
       "name": "InvalidSignersBitmap",
-      "msg": "Signers bitmap contains out-of-range indices"
+      "msg": "node bitmap is empty or names a slot that holds no node"
     },
     {
       "code": 6020,
@@ -5212,483 +5426,498 @@
     },
     {
       "code": 6025,
-      "name": "InvalidRegistrationSalt",
-      "msg": "registration_salt must not be zero"
+      "name": "InsufficientSigners",
+      "msg": "the nodes and the provider that signed are fewer than signatures_required"
     },
     {
       "code": 6026,
-      "name": "InsufficientSigners",
-      "msg": "popcount(signers_bitmap) < signatures_required"
+      "name": "SignaturesBelowMinSigners",
+      "msg": "signatures_required is below the registry version's min_signatures"
     },
     {
       "code": 6027,
-      "name": "SignaturesBelowMinSigners",
-      "msg": "signatures_required is below protocol min_signers"
-    },
-    {
-      "code": 6028,
       "name": "SignersNotSubsetOfSelection",
       "msg": "Signer bits outside selection bitmap"
     },
     {
-      "code": 6029,
+      "code": 6028,
       "name": "InvalidAggregateSignature",
       "msg": "PoP-Schnorr aggregate verification failed"
     },
     {
-      "code": 6030,
+      "code": 6029,
       "name": "FeedNotNewer",
       "msg": "timestamp <= feed.timestamp"
     },
     {
-      "code": 6031,
+      "code": 6030,
       "name": "SignaturesRequiredMismatch",
       "msg": "signatures_required does not match feed.signatures_required"
     },
     {
-      "code": 6032,
-      "name": "MissingSignerAccount",
-      "msg": "Missing or mis-ordered signer slot version account"
-    },
-    {
-      "code": 6033,
+      "code": 6031,
       "name": "SubscriptionNotActive",
       "msg": "subscription has expired"
     },
     {
-      "code": 6034,
+      "code": 6032,
       "name": "QuorumBelowThreshold",
-      "msg": "popcount(signers_bitmap) < signatures_required"
+      "msg": "the nodes and the provider that signed are fewer than signatures_required"
     },
     {
-      "code": 6035,
+      "code": 6033,
       "name": "GatewayNotActive",
       "msg": "gateway is not active"
     },
     {
-      "code": 6036,
+      "code": 6034,
       "name": "NothingToClaim",
       "msg": "no claimable rewards"
     },
     {
-      "code": 6037,
+      "code": 6035,
       "name": "InvalidWithdrawalState",
       "msg": "account is not in a state that permits withdrawal"
     },
     {
-      "code": 6038,
+      "code": 6036,
       "name": "NothingToWithdraw",
       "msg": "withdrawable balance is zero"
     },
     {
-      "code": 6039,
+      "code": 6037,
       "name": "WithdrawalCooldownActive",
       "msg": "withdrawal cooldown has not elapsed"
     },
     {
-      "code": 6040,
+      "code": 6038,
       "name": "WithdrawalArithmeticOverflow",
       "msg": "withdrawal deadline arithmetic overflow"
     },
     {
-      "code": 6041,
+      "code": 6039,
       "name": "InvalidWithdrawalCooldown",
       "msg": "withdrawal cooldown must be positive and fit a slot deadline"
     },
     {
-      "code": 6042,
+      "code": 6040,
       "name": "InvalidInstructionsSysvar",
       "msg": "instructions sysvar account is invalid"
     },
     {
-      "code": 6043,
+      "code": 6041,
       "name": "CreditedExceedsSelection",
       "msg": "credited signer count exceeds signatures_required + redundancy_buffer"
     },
     {
-      "code": 6044,
+      "code": 6042,
       "name": "InvalidRawValue",
       "msg": "raw value exceeds Feed::MAX_VALUE_LEN or does not match the hash of the attestation value"
     },
     {
-      "code": 6045,
+      "code": 6043,
       "name": "EquivocationSameStatement",
       "msg": "equivocation requires two attestations for one duty with different values"
     },
     {
-      "code": 6046,
+      "code": 6044,
       "name": "NotEquivocation",
       "msg": "attestations do not sign different values for one duty"
     },
     {
-      "code": 6047,
+      "code": 6045,
       "name": "EvidenceHashMismatch",
       "msg": "recomputed evidence hash does not match the supplied evidence_hash"
     },
     {
-      "code": 6048,
+      "code": 6046,
       "name": "GuiltySetEmpty",
       "msg": "intersection of the two signer bitmaps is empty"
     },
     {
-      "code": 6049,
+      "code": 6047,
       "name": "NodeTombstoned",
       "msg": "node is permanently tombstoned"
     },
     {
-      "code": 6050,
-      "name": "NodeNotFrozen",
-      "msg": "node is not Frozen"
-    },
-    {
-      "code": 6051,
+      "code": 6048,
       "name": "NodeStillFrozen",
       "msg": "node is still inside its freeze window"
     },
     {
-      "code": 6052,
+      "code": 6049,
       "name": "NodeAlreadyInRegistry",
       "msg": "node is already present in the current registry"
     },
     {
-      "code": 6053,
+      "code": 6050,
       "name": "SignersFullySelected",
       "msg": "every signer was within the derived selection - no unsolicited signer"
     },
     {
-      "code": 6054,
+      "code": 6051,
       "name": "NothingToPunish",
       "msg": "every guilty node is already tombstoned"
     },
     {
-      "code": 6055,
+      "code": 6052,
       "name": "NonceCommitmentMismatch",
       "msg": "attestations do not share an aggregate nonce commitment"
     },
     {
-      "code": 6056,
+      "code": 6053,
       "name": "RegistryVersionMismatch",
       "msg": "attestations have different registry versions, or one older than the feed's"
     },
     {
-      "code": 6057,
+      "code": 6054,
       "name": "NonceReuseSameMessage",
       "msg": "attestations sign the same message"
     },
     {
-      "code": 6058,
+      "code": 6055,
       "name": "PreferEquivocation",
       "msg": "same duty with different values is equivocation - file it as one"
     },
     {
-      "code": 6059,
+      "code": 6056,
       "name": "AttestationTooStale",
       "msg": "timestamp is older than now - max_settlement_delay_seconds"
     },
     {
-      "code": 6060,
+      "code": 6057,
       "name": "AttestationInFuture",
       "msg": "timestamp is further ahead of cluster time than the allowed drift"
     },
     {
-      "code": 6061,
+      "code": 6058,
       "name": "InvalidMaxReceiptDelay",
       "msg": "max_settlement_delay_seconds must be positive and fit a timestamp deadline"
     },
     {
-      "code": 6062,
+      "code": 6059,
       "name": "TreasuryInsolvent",
       "msg": "treasury balance cannot back the protocol's reward liability"
     },
     {
-      "code": 6063,
+      "code": 6060,
       "name": "InvalidChallengerBounty",
       "msg": "challenger_bounty_bps must not exceed 10000"
     },
     {
-      "code": 6064,
+      "code": 6061,
       "name": "RewardLiabilityUnderflow",
       "msg": "reward liability underflow"
     },
     {
-      "code": 6065,
+      "code": 6062,
       "name": "DepositVaultUnderfunded",
       "msg": "node deposit vault does not cover the recorded total deposits"
     },
     {
-      "code": 6066,
+      "code": 6063,
       "name": "TranscriptContextsEqual",
       "msg": "both transcripts carry the same (b, c) challenge pair"
     },
     {
-      "code": 6067,
+      "code": 6064,
       "name": "NonCanonicalScalar",
       "msg": "scalar is zero or not below the secp256k1 curve order"
     },
     {
-      "code": 6068,
+      "code": 6065,
       "name": "MerkleProofTooDeep",
       "msg": "merkle proof exceeds the maximum accepted depth"
     },
     {
-      "code": 6069,
+      "code": 6066,
       "name": "InvalidMerkleProof",
       "msg": "merkle proof does not connect the leaf to the signed batch root"
     },
     {
-      "code": 6070,
+      "code": 6067,
       "name": "InvalidBatchSignature",
       "msg": "commitment batch signature does not verify against the node key"
     },
     {
-      "code": 6071,
+      "code": 6068,
       "name": "InvalidPartialSignature",
       "msg": "partial signature does not satisfy the nonce equation"
     },
     {
-      "code": 6072,
+      "code": 6069,
       "name": "InvalidNoncePoint",
       "msg": "committed nonce is not a valid secp256k1 point"
     },
     {
-      "code": 6073,
+      "code": 6070,
       "name": "InvalidMinimumNodeDeposit",
       "msg": "minimum node deposit must be positive"
     },
     {
-      "code": 6074,
+      "code": 6071,
       "name": "InvalidRoundPrice",
       "msg": "base price plus rewards for the maximum signer count must fit u64"
     },
     {
-      "code": 6075,
+      "code": 6072,
       "name": "RewardOverflow",
       "msg": "reward or reward liability arithmetic overflowed"
     },
     {
-      "code": 6076,
+      "code": 6073,
       "name": "UnexpectedSignerAccounts",
       "msg": "signer account list must contain exactly one account per signer"
     },
     {
-      "code": 6077,
+      "code": 6074,
       "name": "InvalidCoalitionKey",
       "msg": "coalition key is not the sum of the signer keys"
     },
     {
-      "code": 6078,
+      "code": 6075,
       "name": "InvalidEpochLength",
       "msg": "epoch_len_seconds is outside the allowed bounds"
     },
     {
-      "code": 6079,
+      "code": 6076,
       "name": "InvalidTicketGrace",
       "msg": "ticket_grace_seconds must be positive and shorter than the epoch"
     },
     {
-      "code": 6080,
+      "code": 6077,
       "name": "InvalidTicketTarget",
       "msg": "target_tickets_per_epoch is outside the allowed bounds"
     },
     {
-      "code": 6081,
+      "code": 6078,
       "name": "InvalidAvailabilityFloor",
       "msg": "availability floor must not exceed 10000 bps and needs a positive sample minimum"
     },
     {
-      "code": 6082,
+      "code": 6079,
       "name": "InvalidProtocolFee",
       "msg": "protocol_fee_bps must not exceed 10000"
     },
     {
-      "code": 6083,
+      "code": 6080,
       "name": "EpochNotOpen",
       "msg": "epoch is not open at the current cluster time"
     },
     {
-      "code": 6084,
+      "code": 6081,
       "name": "TicketWindowClosed",
       "msg": "epoch no longer accepts tickets"
     },
     {
-      "code": 6085,
+      "code": 6082,
       "name": "RoundOutsideEpoch",
       "msg": "timestamp is outside the epoch window"
     },
     {
-      "code": 6086,
+      "code": 6083,
       "name": "NotATicket",
       "msg": "round does not fall under the epoch ticket threshold"
     },
     {
-      "code": 6087,
+      "code": 6084,
       "name": "DispatchSigInvalid",
       "msg": "gateway dispatch signature missing or invalid"
     },
     {
-      "code": 6088,
+      "code": 6085,
       "name": "InvalidRosterSlot",
       "msg": "roster slot hint does not match the epoch roster"
     },
     {
-      "code": 6089,
+      "code": 6086,
       "name": "TicketCapReached",
       "msg": "epoch ticket cap reached"
     },
     {
-      "code": 6090,
+      "code": 6087,
       "name": "TicketMarkerNotExpired",
       "msg": "ticket marker is still inside its epoch ticket window"
     },
     {
-      "code": 6091,
+      "code": 6088,
       "name": "EpochNotFinalizable",
       "msg": "epoch ticket window has not ended"
     },
     {
-      "code": 6092,
+      "code": 6089,
       "name": "EpochNotFinalized",
       "msg": "epoch is not finalized"
     },
     {
-      "code": 6093,
+      "code": 6090,
       "name": "InvalidEpochSequence",
       "msg": "next epoch account does not follow the finalized epoch"
     },
     {
-      "code": 6094,
+      "code": 6091,
       "name": "NothingToCredit",
       "msg": "roster slot has no weight or was already credited"
     },
     {
-      "code": 6095,
+      "code": 6092,
       "name": "EpochNotClosable",
       "msg": "epoch still has uncredited nodes or is inside its evidence window"
     },
     {
-      "code": 6096,
+      "code": 6093,
       "name": "NothingToSweep",
       "msg": "treasury holds no unswept income"
     },
     {
-      "code": 6097,
+      "code": 6094,
       "name": "InsufficientProtocolReserve",
       "msg": "amount exceeds the protocol reserve"
     },
     {
-      "code": 6098,
+      "code": 6095,
       "name": "AvailabilityAboveFloor",
       "msg": "node availability is not below the epoch payout floor"
     },
     {
-      "code": 6099,
+      "code": 6096,
       "name": "InactivityAlreadyPunished",
       "msg": "node was already frozen during this epoch"
     },
     {
-      "code": 6100,
+      "code": 6097,
       "name": "InvalidRentReceiver",
       "msg": "rent receiver must be the account that paid for the closed account"
     },
     {
-      "code": 6101,
+      "code": 6098,
       "name": "InvalidInitialTau",
       "msg": "initial_tau is below the minimum ticket threshold"
     },
     {
-      "code": 6102,
+      "code": 6099,
       "name": "InvalidProgramData",
       "msg": "program data account is not this program's"
     },
     {
-      "code": 6103,
+      "code": 6100,
       "name": "NotUpgradeAuthority",
       "msg": "initialize must be signed by the program's upgrade authority"
     },
     {
-      "code": 6104,
+      "code": 6101,
       "name": "InvalidKeyRotationSignature",
       "msg": "the node's current signing key did not sign this rotation"
     },
     {
-      "code": 6105,
+      "code": 6102,
       "name": "KeyRotationCooldownActive",
       "msg": "the node already rotated its signing key within the settlement window"
     },
     {
-      "code": 6106,
+      "code": 6103,
       "name": "KeyRotationKeyUnchanged",
       "msg": "the new signing key is the node's current key"
     },
     {
-      "code": 6107,
-      "name": "RegistryNotAllocated",
-      "msg": "the next registry version is too large to allocate in one instruction; call extend_registry first"
-    },
-    {
-      "code": 6108,
+      "code": 6104,
       "name": "EvidenceExpired",
       "msg": "evidence against a superseded registry version must be filed within max_settlement_delay_seconds of its grace window ending"
     },
     {
-      "code": 6109,
-      "name": "ProviderIdExhausted",
-      "msg": "provider ids are exhausted"
+      "code": 6105,
+      "name": "MemberIdExhausted",
+      "msg": "member ids are exhausted"
     },
     {
-      "code": 6110,
-      "name": "ProviderAlreadyInRegistry",
-      "msg": "provider is already in the registry"
-    },
-    {
-      "code": 6111,
-      "name": "ProviderSlotsFull",
-      "msg": "all provider slots are taken"
-    },
-    {
-      "code": 6112,
-      "name": "ProviderNotInRegistry",
-      "msg": "provider is not in the registry"
-    },
-    {
-      "code": 6113,
+      "code": 6106,
       "name": "InvalidP2pKey",
       "msg": "p2p key is not a valid ed25519 public key"
     },
     {
+      "code": 6107,
+      "name": "ProviderAbsent",
+      "msg": "the attestation is not signed by the required provider"
+    },
+    {
+      "code": 6108,
+      "name": "MemberKindMismatch",
+      "msg": "the member is not of the kind this needs"
+    },
+    {
+      "code": 6109,
+      "name": "MemberAccountsMissing",
+      "msg": "an account that only this kind of member needs is missing"
+    },
+    {
+      "code": 6110,
+      "name": "EmptyRegistryVersion",
+      "msg": "the registry version changes nothing a mirror can follow"
+    },
+    {
+      "code": 6111,
+      "name": "MolphaSignerMissing",
+      "msg": "the Molpha signer has to come first"
+    },
+    {
+      "code": 6112,
+      "name": "MolphaSignerAlreadyRegistered",
+      "msg": "the Molpha signer is already registered; add a key to it instead"
+    },
+    {
+      "code": 6113,
+      "name": "MolphaSignerNotRemovable",
+      "msg": "the Molpha signer cannot leave; replace its key instead"
+    },
+    {
       "code": 6114,
-      "name": "ProviderNotActive",
-      "msg": "provider is not active"
+      "name": "InvalidAdmissionDelay",
+      "msg": "the admission delay is above its ceiling"
     },
     {
       "code": 6115,
-      "name": "ProviderRemoved",
-      "msg": "provider was removed"
+      "name": "AdditionNotMature",
+      "msg": "the admission delay has not passed yet"
     },
     {
       "code": 6116,
-      "name": "ProviderBitInNodeSet",
-      "msg": "a node bitmap may not name a provider bit"
+      "name": "AdditionNotPending",
+      "msg": "the member is not waiting to enter the registry"
     },
     {
       "code": 6117,
-      "name": "ProviderAbsent",
-      "msg": "no set provider bit names the required provider"
+      "name": "UnknownProviderKey",
+      "msg": "the attestation names a provider key whose account is missing or is another key's"
     },
     {
       "code": 6118,
-      "name": "ExactlyOneMember",
-      "msg": "pass exactly one of the node and provider accounts"
+      "name": "ProviderKeyNotActive",
+      "msg": "the provider key was not active yet when the round was stamped"
     },
     {
       "code": 6119,
-      "name": "MemberKindMismatch",
-      "msg": "the endpoint kind does not match the account being registered"
+      "name": "ProviderKeyRevoked",
+      "msg": "the provider key is revoked"
     },
     {
       "code": 6120,
-      "name": "NodeDepositAccountsMissing",
-      "msg": "a node registration needs the owner's USDC account and the node deposit vault"
+      "name": "UnexpectedProviderKey",
+      "msg": "a provider key account was passed for an attestation no provider signed"
+    },
+    {
+      "code": 6121,
+      "name": "TooManyProviderKeys",
+      "msg": "a provider can have two active keys; revoke one first"
+    },
+    {
+      "code": 6122,
+      "name": "LastProviderKey",
+      "msg": "a provider's last active key cannot be revoked; add another first, or deactivate"
+    },
+    {
+      "code": 6123,
+      "name": "ProviderKeyIdExhausted",
+      "msg": "provider key ids are exhausted"
     }
   ],
   "types": [
@@ -5704,6 +5933,148 @@
           {
             "name": "max_data_requests",
             "type": "u64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "AdditionCancelled",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "member",
+            "type": "pubkey"
+          },
+          {
+            "name": "id",
+            "type": "u32"
+          },
+          {
+            "name": "cancelled_by",
+            "type": "pubkey"
+          },
+          {
+            "name": "cancelled_at",
+            "type": "i64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "AdditionQueued",
+      "docs": [
+        "A member registered. `NodeRegistered` or `ProviderRegistered` follows when it is activated, from",
+        "`matures_at` on."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "member",
+            "type": "pubkey"
+          },
+          {
+            "name": "id",
+            "type": "u32"
+          },
+          {
+            "name": "kind",
+            "type": {
+              "defined": {
+                "name": "MemberKind"
+              }
+            }
+          },
+          {
+            "name": "authority",
+            "type": "pubkey"
+          },
+          {
+            "name": "pubkey_x",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "pubkey_y",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "matures_at",
+            "type": "i64"
+          },
+          {
+            "name": "queued_at",
+            "type": "i64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "AdmissionDelay",
+      "docs": [
+        "The admission delay, kept in `RegistryState`. All zero is a delay of 0: a member",
+        "can be activated in the transaction that registers it.",
+        "",
+        "The delay limits what a stolen authority key can do, so that key must not be able to switch it",
+        "off: raising the delay applies at once, lowering it only after the delay in force has passed."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "delay_seconds",
+            "type": "u32"
+          },
+          {
+            "name": "next_delay_seconds",
+            "docs": [
+              "A lower delay waiting to apply at `next_effective_at`; only meaningful while that is set."
+            ],
+            "type": "u32"
+          },
+          {
+            "name": "next_effective_at",
+            "docs": [
+              "Unix seconds; `0` when no change is waiting."
+            ],
+            "type": "i64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "AdmissionDelaySet",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "delay_seconds",
+            "type": "u32"
+          },
+          {
+            "name": "next_delay_seconds",
+            "docs": [
+              "The lower delay that applies from `next_effective_at`, when that is not 0."
+            ],
+            "type": "u32"
+          },
+          {
+            "name": "next_effective_at",
+            "type": "i64"
+          },
+          {
+            "name": "set_at",
+            "type": "i64"
           }
         ]
       }
@@ -6114,7 +6485,7 @@
         "One epoch of the reward pool: its window, pinned ticket threshold, swept income and the",
         "per-node participation counters fed by tickets.",
         "",
-        "Counters are keyed by an epoch-local roster of `Node` PDAs rather than by registry slot,",
+        "Counters are keyed by an epoch-local roster of node member ids rather than by registry slot,",
         "because a slot is handed to another node once its holder leaves (a new registration takes the",
         "lowest hole) while one epoch spans several versions.",
         "The roster fills lazily as tickets name nodes for the first time.",
@@ -6283,31 +6654,13 @@
           },
           {
             "name": "roster",
-            "type": {
-              "array": [
-                {
-                  "array": [
-                    "u8",
-                    32
-                  ]
-                },
-                256
-              ]
-            }
-          },
-          {
-            "name": "min_signers",
             "docs": [
-              "Snapshot of the admission quorum floor for rounds counted in this epoch."
+              "Member ids, `roster_len` of them."
             ],
-            "type": "u8"
-          },
-          {
-            "name": "_reserved",
             "type": {
               "array": [
-                "u8",
-                7
+                "u32",
+                256
               ]
             }
           }
@@ -6408,13 +6761,18 @@
             "type": "u8"
           },
           {
-            "name": "signers_bitmap",
-            "type": {
-              "array": [
-                "u8",
-                32
-              ]
-            }
+            "name": "node_bitmap",
+            "docs": [
+              "The nodes that signed the value: bit `i` is node slot `i` of `registry_version`."
+            ],
+            "type": "u64"
+          },
+          {
+            "name": "provider_key_id",
+            "docs": [
+              "The provider key that signed it too; `0` when none did."
+            ],
+            "type": "u32"
           },
           {
             "name": "registry_version",
@@ -6467,13 +6825,15 @@
             }
           },
           {
-            "name": "signers_bitmap",
-            "type": {
-              "array": [
-                "u8",
-                32
-              ]
-            }
+            "name": "node_bitmap",
+            "type": "u64"
+          },
+          {
+            "name": "provider_key_id",
+            "docs": [
+              "`0` when no provider signed."
+            ],
+            "type": "u32"
           },
           {
             "name": "last_updated_slot",
@@ -6800,8 +7160,8 @@
     {
       "name": "KeyXClaim",
       "docs": [
-        "Permanent reservation for the x coordinate of a secp256k1 signing key, held by the node or",
-        "provider the key belongs to.",
+        "Permanent reservation for the x coordinate of a secp256k1 signing key, held by the",
+        "member the key belongs to.",
         "",
         "PDA `[\"molpha_key_x\", x]`. The claim is on `x` alone, so a key and its negation (same `x`,",
         "other parity) are one key: a duplicate or negated key is refused at registration, in O(1). A",
@@ -6813,7 +7173,7 @@
           {
             "name": "owner",
             "docs": [
-              "The `Node` or `Provider` PDA that holds the key."
+              "The `Member` PDA that holds the key."
             ],
             "type": "pubkey"
           },
@@ -6825,10 +7185,173 @@
       }
     },
     {
+      "name": "Member",
+      "docs": [
+        "A member: a node, a provider or the Molpha signer. Permanent; never closed.",
+        "",
+        "PDA `[\"molpha_member\", id.to_le_bytes()]`. `id` comes from `RegistryState.next_member_id` and is",
+        "never reused, so registry records and provider keys name their member by it, and consumers bind a",
+        "source to a provider's id.",
+        "",
+        "Where the signing key lives depends on the kind. A node has one, in `x`, `y` (affine, big-endian)",
+        "and in every registry version since; rotating it publishes a version that names the new key, and",
+        "versions already published keep the old one. A provider or the Molpha signer has up to",
+        "[`Member::MAX_PROVIDER_KEYS`] active ones, each a [`crate::state::ProviderKey`] listed in",
+        "`provider_key_ids`.",
+        "",
+        "Every field has a fixed offset. `locked_amount` to `frozen_until` are a node's deposit and",
+        "rewards: nothing locks, slashes or rewards the other kinds, so theirs stay `0`."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "id",
+            "type": "u32"
+          },
+          {
+            "name": "kind",
+            "type": {
+              "defined": {
+                "name": "MemberKind"
+              }
+            }
+          },
+          {
+            "name": "status",
+            "type": {
+              "defined": {
+                "name": "MemberStatus"
+              }
+            }
+          },
+          {
+            "name": "slot",
+            "docs": [
+              "A node's registry slot, the bit it signs at. [`Member::NO_SLOT`] until a version holds it,",
+              "and always for the other kinds. A node that left keeps the slot it last held, for reference",
+              "only."
+            ],
+            "type": "u8"
+          },
+          {
+            "name": "bump",
+            "type": "u8"
+          },
+          {
+            "name": "authority",
+            "docs": [
+              "Registers the member (with the protocol authority), withdraws it, rotates its key. Never",
+              "signs rounds."
+            ],
+            "type": "pubkey"
+          },
+          {
+            "name": "x",
+            "docs": [
+              "A node's current signing key. For the other kinds only the key that waits to be",
+              "activated, zero once it has its `ProviderKey`."
+            ],
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "y",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "ip",
+            "docs": [
+              "A node's public address; zero for the other kinds."
+            ],
+            "type": {
+              "array": [
+                "u8",
+                4
+              ]
+            }
+          },
+          {
+            "name": "port",
+            "type": "u16"
+          },
+          {
+            "name": "p2p_key",
+            "docs": [
+              "The ed25519 libp2p identity of a provider or the Molpha signer, whose signer dials the",
+              "gateway. Not the signing key. Zero for a node."
+            ],
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "registered_at",
+            "type": "i64"
+          },
+          {
+            "name": "matures_at",
+            "docs": [
+              "When a `Pending` member may be activated, unix seconds. Fixed at registration: later",
+              "changes to the admission delay do not move it."
+            ],
+            "type": "i64"
+          },
+          {
+            "name": "key_rotated_at",
+            "docs": [
+              "When a node last rotated its signing key; `0` if it never did."
+            ],
+            "type": "i64"
+          },
+          {
+            "name": "locked_amount",
+            "type": "u64"
+          },
+          {
+            "name": "claimable_rewards",
+            "type": "u64"
+          },
+          {
+            "name": "withdrawable_slot",
+            "type": "u64"
+          },
+          {
+            "name": "frozen_until",
+            "type": "i64"
+          },
+          {
+            "name": "provider_key_ids",
+            "docs": [
+              "Ids of the active keys of a provider or the Molpha signer; `0` marks a free place. Zero for a",
+              "node."
+            ],
+            "type": {
+              "array": [
+                "u32",
+                2
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
       "name": "MemberEndpoint",
       "docs": [
-        "Where the gateway reaches the member. Its variant names the kind being registered and must",
-        "match the account passed."
+        "Where the gateway reaches a member. Its variant names the member's kind."
       ],
       "type": {
         "kind": "enum",
@@ -6864,95 +7387,60 @@
                 }
               }
             ]
+          },
+          {
+            "name": "MolphaSigner",
+            "fields": [
+              {
+                "name": "p2p_key",
+                "type": {
+                  "array": [
+                    "u8",
+                    32
+                  ]
+                }
+              }
+            ]
           }
         ]
       }
     },
     {
-      "name": "Node",
-      "docs": [
-        "Permanent node identity and reward account; never closed.",
-        "",
-        "`secp256k1_pubkey_{x,y}` is the node's current signing key. Rotating it publishes a registry",
-        "version that names the new key; versions already published keep the key they were created",
-        "with, so nothing signed under them stops verifying."
-      ],
+      "name": "MemberKind",
       "type": {
-        "kind": "struct",
-        "fields": [
+        "kind": "enum",
+        "variants": [
           {
-            "name": "authority",
-            "type": "pubkey"
+            "name": "Node"
           },
           {
-            "name": "secp256k1_pubkey_x",
-            "type": {
-              "array": [
-                "u8",
-                32
-              ]
-            }
+            "name": "Provider"
           },
           {
-            "name": "secp256k1_pubkey_y",
-            "type": {
-              "array": [
-                "u8",
-                32
-              ]
-            }
+            "name": "MolphaSigner"
+          }
+        ]
+      }
+    },
+    {
+      "name": "MemberStatus",
+      "type": {
+        "kind": "enum",
+        "variants": [
+          {
+            "name": "Active"
           },
           {
-            "name": "status",
-            "type": {
-              "defined": {
-                "name": "NodeStatus"
-              }
-            }
+            "name": "Deactivated"
           },
           {
-            "name": "ip",
-            "type": {
-              "array": [
-                "u8",
-                4
-              ]
-            }
+            "name": "Frozen"
           },
           {
-            "name": "port",
-            "type": "u16"
+            "name": "Tombstoned"
           },
           {
-            "name": "locked_amount",
-            "type": "u64"
-          },
-          {
-            "name": "claimable_rewards",
-            "type": "u64"
-          },
-          {
-            "name": "registered_at",
-            "type": "i64"
-          },
-          {
-            "name": "withdrawable_slot",
-            "type": "u64"
-          },
-          {
-            "name": "frozen_until",
-            "type": "i64"
-          },
-          {
-            "name": "bump",
-            "type": "u8"
-          },
-          {
-            "name": "key_rotated_at",
-            "docs": [
-              "When the signing key was last rotated; `0` if it never was."
-            ],
-            "type": "i64"
+            "name": "Pending"
           }
         ]
       }
@@ -7145,7 +7633,7 @@
             "name": "new_status",
             "type": {
               "defined": {
-                "name": "NodeStatus"
+                "name": "MemberStatus"
               }
             }
           },
@@ -7158,6 +7646,9 @@
     },
     {
       "name": "NodeRegistered",
+      "docs": [
+        "A node was admitted: its key can sign from this registry version on."
+      ],
       "type": {
         "kind": "struct",
         "fields": [
@@ -7197,6 +7688,13 @@
           {
             "name": "registered_at",
             "type": "i64"
+          },
+          {
+            "name": "id",
+            "docs": [
+              "The member id, which the node's address is derived from."
+            ],
+            "type": "u32"
           }
         ]
       }
@@ -7225,26 +7723,6 @@
           {
             "name": "reinstated_at",
             "type": "i64"
-          }
-        ]
-      }
-    },
-    {
-      "name": "NodeStatus",
-      "type": {
-        "kind": "enum",
-        "variants": [
-          {
-            "name": "Active"
-          },
-          {
-            "name": "Deactivated"
-          },
-          {
-            "name": "Frozen"
-          },
-          {
-            "name": "Tombstoned"
           }
         ]
       }
@@ -7455,12 +7933,7 @@
           },
           {
             "name": "guilty_bitmap",
-            "type": {
-              "array": [
-                "u8",
-                32
-              ]
-            }
+            "type": "u64"
           },
           {
             "name": "evidence_hash",
@@ -7773,7 +8246,16 @@
           {
             "name": "min_signers",
             "docs": [
-              "Current feed-admission floor; copied into each new epoch for ticket verification."
+              "The lowest `signatures_required` a round may have. Each registry version keeps the value it",
+              "was published with, and a round is held to its own version's."
+            ],
+            "type": "u8"
+          },
+          {
+            "name": "redundancy_buffer",
+            "docs": [
+              "Extra signers a committee is drawn with. The next registry version takes it; a published",
+              "version keeps its own, which verification, tickets and slashing read."
             ],
             "type": "u8"
           },
@@ -7870,10 +8352,6 @@
             "type": "u64"
           },
           {
-            "name": "min_signers",
-            "type": "u8"
-          },
-          {
             "name": "epoch_len_seconds",
             "type": "u64"
           },
@@ -7961,44 +8439,68 @@
       }
     },
     {
-      "name": "Provider",
+      "name": "ProviderEjected",
       "docs": [
-        "A provider signer: a data provider whose secp256k1 key co-signs the node committee's aggregate",
-        "at bit `64 + slot` of the signers bitmap, proving the provider signed that exact attestation.",
-        "Its bit counts toward `signatures_required` like a node's (at most one provider bit per",
-        "attestation), so a provider round is `signatures_required - 1` nodes plus the provider.",
-        "",
-        "Admitted like a node: `register_node` with the `provider` account, co-signed by the protocol",
-        "authority, puts it in the registry at once. It leaves through `deactivate_node` and rotates",
-        "its key through `rotate_node_key`. It locks no deposit: nothing slashes a provider.",
-        "",
-        "PDA `[\"molpha_provider\", id.to_le_bytes()]`, which is also the `account` of the provider's",
-        "record in the registry's provider table (provider slot `slot`). `id` is stable: assigned from",
-        "`RegistryState.next_provider_id`, never reused, so consumers bind a source to an id rather than",
-        "to a slot, and a slot handed to another provider later transfers no trust.",
-        "",
-        "Byte layout: `docs/provider-accounts.md`."
+        "A provider left. `ProviderKeyRevoked` precedes it for each key it still had."
       ],
       "type": {
         "kind": "struct",
         "fields": [
+          {
+            "name": "provider",
+            "type": "pubkey"
+          },
           {
             "name": "id",
             "type": "u32"
           },
           {
             "name": "authority",
-            "docs": [
-              "Registers the provider (with the protocol authority), ejects it, rotates its keys. Never",
-              "signs rounds."
-            ],
             "type": "pubkey"
           },
           {
-            "name": "x",
+            "name": "ejected_at",
+            "type": "i64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "ProviderKey",
+      "docs": [
+        "One signing key of a provider or the Molpha signer. Permanent: never closed, and the key and its",
+        "member never change.",
+        "",
+        "PDA `[\"molpha_provider_key\", key_id.to_le_bytes()]`. An attestation names the key by `key_id`,",
+        "which is part of the signed message, so a round verifies for as long as this account exists,",
+        "whatever its member does later. A key is valid for rounds in `active_from <= ts < revoked_at`,",
+        "read against the round's own signed second; the cluster clock plays no part.",
+        "",
+        "Each change also appends one entry to the provider log ([`crate::state::RegistryState`]), which",
+        "the EVM and Starknet mirrors follow. The accounts hold everything a relayer needs to rebuild it:",
+        "the addition is entry `added_seq`, the revocation entry `revoked_seq`.",
+        "",
+        "`molpha_verifier::solana::load_provider_key` reads this layout."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "key_id",
             "docs": [
-              "The signing key, affine and big-endian. It is the registry record's key."
+              "Counts from 1; `0` in an attestation means that no provider signed."
             ],
+            "type": "u32"
+          },
+          {
+            "name": "member_id",
+            "docs": [
+              "The [`crate::state::Member`] the key belongs to; `0` is the Molpha signer."
+            ],
+            "type": "u32"
+          },
+          {
+            "name": "x",
             "type": {
               "array": [
                 "u8",
@@ -8016,155 +8518,132 @@
             }
           },
           {
-            "name": "p2p_key",
+            "name": "active_from",
             "docs": [
-              "ed25519 libp2p identity the gateway dials. Not the signing key."
+              "First second the key is valid, unix seconds."
             ],
-            "type": {
-              "array": [
-                "u8",
-                32
-              ]
-            }
+            "type": "i64"
           },
           {
-            "name": "slot",
+            "name": "revoked_at",
             "docs": [
-              "Provider slot `p` (bit `64 + p`). A `Removed` provider keeps the slot it last held, for",
-              "reference only."
+              "First second the key is no longer valid; `0` while it is not revoked. Set once."
             ],
-            "type": "u8"
+            "type": "i64"
           },
           {
-            "name": "status",
-            "type": {
-              "defined": {
-                "name": "ProviderStatus"
-              }
-            }
+            "name": "added_seq",
+            "type": "u32"
+          },
+          {
+            "name": "revoked_seq",
+            "docs": [
+              "`0` while the key is not revoked. Set with `revoked_at`."
+            ],
+            "type": "u32"
           },
           {
             "name": "bump",
             "type": "u8"
-          },
-          {
-            "name": "key_rotated_at",
-            "docs": [
-              "When the signing key was last rotated; `0` if it never was."
-            ],
-            "type": "i64"
           }
         ]
       }
     },
     {
-      "name": "ProviderEjected",
+      "name": "ProviderKeyAdded",
+      "docs": [
+        "An ADD entry in the provider log."
+      ],
       "type": {
         "kind": "struct",
         "fields": [
           {
-            "name": "provider",
-            "type": "pubkey"
-          },
-          {
-            "name": "id",
-            "type": "u32"
-          },
-          {
-            "name": "authority",
-            "type": "pubkey"
-          },
-          {
-            "name": "slot",
+            "name": "key_id",
             "docs": [
-              "The slot it held."
-            ],
-            "type": "u8"
-          },
-          {
-            "name": "registry_version",
-            "docs": [
-              "The version that dropped it."
+              "The number an attestation names the key by."
             ],
             "type": "u32"
           },
           {
-            "name": "ejected_at",
+            "name": "provider_id",
+            "docs": [
+              "The member the key belongs to; `0` is the Molpha signer."
+            ],
+            "type": "u32"
+          },
+          {
+            "name": "pubkey_x",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "pubkey_y",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "active_from",
             "type": "i64"
+          },
+          {
+            "name": "seq",
+            "docs": [
+              "The entry's position in the log, counting from 1, and the log's head after it."
+            ],
+            "type": "u32"
+          },
+          {
+            "name": "provider_log_root",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
           }
         ]
       }
     },
     {
-      "name": "ProviderKeyRotated",
+      "name": "ProviderKeyRevoked",
+      "docs": [
+        "A REVOKE entry in the provider log."
+      ],
       "type": {
         "kind": "struct",
         "fields": [
           {
-            "name": "provider",
-            "type": "pubkey"
-          },
-          {
-            "name": "id",
+            "name": "key_id",
             "type": "u32"
           },
           {
-            "name": "authority",
-            "type": "pubkey"
-          },
-          {
-            "name": "slot",
-            "docs": [
-              "Provider slot `p`, unchanged by the rotation; the provider signs at bit `64 + p`."
-            ],
-            "type": "u8"
-          },
-          {
-            "name": "registry_version",
-            "docs": [
-              "The version that names the new key. The previous version keeps the old one."
-            ],
+            "name": "provider_id",
             "type": "u32"
           },
           {
-            "name": "old_pubkey_x",
-            "type": {
-              "array": [
-                "u8",
-                32
-              ]
-            }
-          },
-          {
-            "name": "old_pubkey_y",
-            "type": {
-              "array": [
-                "u8",
-                32
-              ]
-            }
-          },
-          {
-            "name": "new_pubkey_x",
-            "type": {
-              "array": [
-                "u8",
-                32
-              ]
-            }
-          },
-          {
-            "name": "new_pubkey_y",
-            "type": {
-              "array": [
-                "u8",
-                32
-              ]
-            }
-          },
-          {
-            "name": "rotated_at",
+            "name": "revoked_at",
             "type": "i64"
+          },
+          {
+            "name": "seq",
+            "type": "u32"
+          },
+          {
+            "name": "provider_log_root",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
           }
         ]
       }
@@ -8205,6 +8684,9 @@
     },
     {
       "name": "ProviderRegistered",
+      "docs": [
+        "A provider was admitted, or the Molpha signer (id 0). `ProviderKeyAdded` follows with its first key."
+      ],
       "type": {
         "kind": "struct",
         "fields": [
@@ -8221,38 +8703,6 @@
             "type": "pubkey"
           },
           {
-            "name": "slot",
-            "docs": [
-              "Provider slot `p`; the provider signs at bit `64 + p`."
-            ],
-            "type": "u8"
-          },
-          {
-            "name": "registry_version",
-            "docs": [
-              "The version that added it."
-            ],
-            "type": "u32"
-          },
-          {
-            "name": "pubkey_x",
-            "type": {
-              "array": [
-                "u8",
-                32
-              ]
-            }
-          },
-          {
-            "name": "pubkey_y",
-            "type": {
-              "array": [
-                "u8",
-                32
-              ]
-            }
-          },
-          {
             "name": "p2p_key",
             "type": {
               "array": [
@@ -8264,20 +8714,6 @@
           {
             "name": "registered_at",
             "type": "i64"
-          }
-        ]
-      }
-    },
-    {
-      "name": "ProviderStatus",
-      "type": {
-        "kind": "enum",
-        "variants": [
-          {
-            "name": "Active"
-          },
-          {
-            "name": "Removed"
           }
         ]
       }
@@ -8314,12 +8750,7 @@
           },
           {
             "name": "guilty_bitmap",
-            "type": {
-              "array": [
-                "u8",
-                32
-              ]
-            }
+            "type": "u64"
           },
           {
             "name": "guilty_count",
@@ -8384,15 +8815,6 @@
         "kind": "struct",
         "fields": [
           {
-            "name": "registration_salt",
-            "type": {
-              "array": [
-                "u8",
-                32
-              ]
-            }
-          },
-          {
             "name": "endpoint",
             "type": {
               "defined": {
@@ -8413,7 +8835,7 @@
             "name": "pop_sig_r",
             "docs": [
               "Proof of possession, `MOLPHA_NODE_POP_V1` over the node id",
-              "`keccak256(\"MOLPHA_NODE_ID_V1\" ‖ node_owner ‖ key ‖ salt)`, for a provider too."
+              "`keccak256(\"MOLPHA_NODE_ID_V1\" ‖ node_owner ‖ key)`, whatever the kind."
             ],
             "type": {
               "array": [
@@ -8437,24 +8859,18 @@
     {
       "name": "Registry",
       "docs": [
-        "Header of an immutable, version-addressed registry snapshot: the selection policy and how",
-        "many slots each segment has.",
+        "Immutable, version-addressed registry snapshot: the selection policy and the node table.",
         "",
-        "The members follow the header in the same account as two tables, one [`RegistryMember`] each:",
-        "the `node_count` node slots (node slot `i` signs at bit `i`), then the `provider_count` provider",
-        "slots (provider slot `p` signs at bit `PROVIDER_BIT_BASE + p`). A provider therefore costs one",
-        "record, not padding up to bit 64.",
+        "Slot `i` of `nodes` signs at bit `i` of an attestation's `node_bitmap`. Provider keys are not",
+        "here: each is a [`crate::state::ProviderKey`] of its own, and changing one publishes no version.",
         "",
-        "A member keeps its slot for as long as it is in a snapshot: removing one leaves a hole (a vacant",
-        "record) rather than moving the last member into it, and a later registration takes the lowest",
-        "hole of its segment. Each count includes the holes; trailing holes are trimmed, so the last",
-        "slot of each segment is live. The account is sized to hold exactly the two tables",
-        "([`Registry::space`] of [`Registry::records`]), so a snapshot costs what its slots need. That is",
-        "also how the verifier reads it. Use [`RegistryRef`] to read a snapshot with its members; this",
-        "struct alone gives the header.",
+        "A node keeps its slot for as long as it is in a snapshot: removing one leaves a hole (a vacant",
+        "record) rather than moving the last node into it, and a later registration takes the lowest",
+        "hole. `node_count` includes the holes; trailing holes are trimmed, so the last slot is live, and",
+        "every record past it is zeroed.",
         "",
-        "A snapshot without providers has the bytes of the earlier layout, whose `node_count` was a",
-        "`u16` at the same offset."
+        "Snapshots are never closed: a relayer rebuilds a version's preimage from its snapshot and the",
+        "previous one, and a mirror can be deployed from any version that has a root."
       ],
       "serialization": "bytemuck",
       "repr": {
@@ -8481,14 +8897,7 @@
           {
             "name": "node_count",
             "docs": [
-              "Node slots, holes included: at most [`NODE_SLOTS`]."
-            ],
-            "type": "u8"
-          },
-          {
-            "name": "provider_count",
-            "docs": [
-              "Provider slots, holes included: at most [`MAX_PROVIDER_SLOTS`]."
+              "Node slots in use, holes included: at most [`NODE_SLOTS`]."
             ],
             "type": "u8"
           },
@@ -8499,32 +8908,165 @@
           {
             "name": "bump",
             "type": "u8"
+          },
+          {
+            "name": "min_signatures",
+            "docs": [
+              "`ProtocolConfig.min_signers` as of this version, which `root` commits to; `0` without one."
+            ],
+            "type": "u8"
+          },
+          {
+            "name": "root",
+            "docs": [
+              "This version's root in the chain the mirrors follow. All zero before the first node. The",
+              "previous root is in the previous snapshot."
+            ],
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "nodes",
+            "docs": [
+              "Use [`Registry::slots`] to read the slots in use."
+            ],
+            "type": {
+              "array": [
+                {
+                  "defined": {
+                    "name": "RegistryNode"
+                  }
+                },
+                64
+              ]
+            }
           }
         ]
       }
     },
     {
-      "name": "RegistryExtended",
+      "name": "RegistryNode",
+      "docs": [
+        "One node of a registry snapshot: the id of its `Member` and the secp256k1 key it signed with",
+        "while this version was current.",
+        "",
+        "The key is copied from the `Member` when the node enters the snapshot and changes only when a",
+        "new version replaces it, so a version keeps verifying what the key it names signed. The member's",
+        "address derives from the id ([`crate::state::Member::find_address`]). Layout is the verifier's",
+        "`NodeEntry`."
+      ],
+      "serialization": "bytemuck",
+      "repr": {
+        "kind": "c"
+      },
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "member_id",
+            "docs": [
+              "Little-endian. Bytes, so that a record needs no alignment."
+            ],
+            "type": {
+              "array": [
+                "u8",
+                4
+              ]
+            }
+          },
+          {
+            "name": "x",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "y",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "RegistryPolicyUpdated",
+      "docs": [
+        "`RegistryPublished` follows when `min_signers` changed and the registry holds nodes. A new",
+        "redundancy buffer alone waits for the next version."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "min_signers",
+            "type": "u8"
+          },
+          {
+            "name": "redundancy_buffer",
+            "type": "u8"
+          },
+          {
+            "name": "updated_at",
+            "type": "i64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "RegistryPublished",
+      "docs": [
+        "A registry version went live, whatever published it. The one event a relayer has to follow; the",
+        "previous root is in the previous version's event and snapshot. The instruction's own event says",
+        "what changed."
+      ],
       "type": {
         "kind": "struct",
         "fields": [
           {
             "name": "version",
-            "docs": [
-              "The registry version whose account was grown. It is not published yet."
-            ],
             "type": "u32"
           },
           {
-            "name": "data_len",
-            "docs": [
-              "The account's length after this call, and the length it is being grown toward."
-            ],
-            "type": "u32"
+            "name": "root",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
           },
           {
-            "name": "target_len",
-            "type": "u32"
+            "name": "published_at",
+            "docs": [
+              "The version's `active_from`, which the root commits to."
+            ],
+            "type": "i64"
+          },
+          {
+            "name": "min_signatures",
+            "type": "u8"
+          },
+          {
+            "name": "redundancy_buffer",
+            "type": "u8"
+          },
+          {
+            "name": "node_count",
+            "docs": [
+              "Node slots of the version, holes included."
+            ],
+            "type": "u8"
           }
         ]
       }
@@ -8532,7 +9074,18 @@
     {
       "name": "RegistryState",
       "docs": [
-        "Mutable pointer to the current immutable registry snapshot."
+        "Mutable pointer to the current immutable registry snapshot, and the heads of the two hash chains",
+        "the EVM and Starknet mirrors follow: one entry per registry version, and one per change to a",
+        "provider key.",
+        "",
+        "Encoding of both: `docs/registry-sync.md` in `molpha-verifier`. The first version that holds a",
+        "node starts the chain of roots and every later one extends it; [`RegistryState::publish`] is the",
+        "only writer. The provider log starts with the Molpha signer's first key, and is written by",
+        "[`RegistryState::add_provider_key`] and [`RegistryState::revoke_provider_key`] only.",
+        "",
+        "`REGISTRY_SOURCE` reads `root` straight from the account bytes (offset 12, length 32) and",
+        "`PROVIDER_LOG_SOURCE` reads `provider_log_root` (offset 44, length 32), so the first three fields",
+        "never move."
       ],
       "type": {
         "kind": "struct",
@@ -8542,7 +9095,41 @@
             "type": "u32"
           },
           {
-            "name": "next_version",
+            "name": "root",
+            "docs": [
+              "The current version's root; all zero until a version holds a node."
+            ],
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "provider_log_root",
+            "docs": [
+              "The provider log's head, an anchor value while the log is empty."
+            ],
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "provider_log_seq",
+            "docs": [
+              "Entries in the provider log."
+            ],
+            "type": "u32"
+          },
+          {
+            "name": "next_provider_key_id",
+            "docs": [
+              "The id of the next provider key. Starts at 1 and only grows: ids are never reused."
+            ],
             "type": "u32"
           },
           {
@@ -8550,79 +9137,19 @@
             "type": "u8"
           },
           {
-            "name": "next_provider_id",
+            "name": "next_member_id",
             "docs": [
-              "The id of the next provider to register. Starts at 1 and only grows: ids are never reused."
+              "The id of the next member to register. Starts at 0 and only grows: ids are never reused."
             ],
             "type": "u32"
-          }
-        ]
-      }
-    },
-    {
-      "name": "RegistryUpdated",
-      "type": {
-        "kind": "struct",
-        "fields": [
-          {
-            "name": "new_version",
-            "type": "u32"
           },
           {
-            "name": "node_count",
-            "docs": [
-              "Node slots of the new version, holes included."
-            ],
-            "type": "u16"
-          },
-          {
-            "name": "redundancy_buffer",
-            "type": "u8"
-          },
-          {
-            "name": "reason",
+            "name": "admission_delay",
             "type": {
               "defined": {
-                "name": "RegistryVersionReason"
+                "name": "AdmissionDelay"
               }
             }
-          },
-          {
-            "name": "updated_at",
-            "type": "i64"
-          },
-          {
-            "name": "provider_count",
-            "docs": [
-              "Provider slots of the new version, holes included (slot 0 is reserved)."
-            ],
-            "type": "u16"
-          }
-        ]
-      }
-    },
-    {
-      "name": "RegistryVersionReason",
-      "type": {
-        "kind": "enum",
-        "variants": [
-          {
-            "name": "NodeAdded"
-          },
-          {
-            "name": "NodeRemoved"
-          },
-          {
-            "name": "PolicyChanged"
-          },
-          {
-            "name": "NodePunished"
-          },
-          {
-            "name": "NodeReinstated"
-          },
-          {
-            "name": "ProviderEjected"
           }
         ]
       }
@@ -8714,13 +9241,19 @@
             }
           },
           {
-            "name": "signers_bitmap",
-            "type": {
-              "array": [
-                "u8",
-                32
-              ]
-            }
+            "name": "node_bitmap",
+            "docs": [
+              "Node signers: bit `i` is node slot `i` of the registry version."
+            ],
+            "type": "u64"
+          },
+          {
+            "name": "provider_key_id",
+            "docs": [
+              "The provider key that co-signed, or 0 for none. Solana gives every provider key its own",
+              "number, starting at 1, and never uses a number twice."
+            ],
+            "type": "u32"
           }
         ]
       }
@@ -8752,8 +9285,8 @@
           {
             "name": "coalition_key",
             "docs": [
-              "Affine sum of the signers' secp256k1 keys (`molpha_verifier::coalition_key`, or any",
-              "library's point sum over their registry member keys). Unsigned and untrusted: the verifier",
+              "Affine sum of the signers' secp256k1 keys, the provider's included",
+              "(`molpha_verifier::coalition_key`, or any library's point sum). Unsigned and untrusted: the verifier",
               "checks it projectively against its own sum instead of inverting. A wrong key only fails",
               "the instruction."
             ],
@@ -8980,13 +9513,15 @@
             "type": "u32"
           },
           {
-            "name": "signers_bitmap",
-            "type": {
-              "array": [
-                "u8",
-                32
-              ]
-            }
+            "name": "node_bitmap",
+            "type": "u64"
+          },
+          {
+            "name": "provider_key_id",
+            "docs": [
+              "`0` when no provider signed."
+            ],
+            "type": "u32"
           }
         ]
       }
@@ -9048,10 +9583,6 @@
           {
             "name": "x402_round_base",
             "type": "u64"
-          },
-          {
-            "name": "min_signers",
-            "type": "u8"
           },
           {
             "name": "epoch_len_seconds",
