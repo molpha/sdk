@@ -9200,6 +9200,10 @@
         "kind": "struct",
         "fields": [
           {
+            "name": "node",
+            "type": "pubkey"
+          },
+          {
             "name": "beneficiary",
             "type": "pubkey"
           },
