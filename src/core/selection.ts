@@ -1,8 +1,9 @@
 /**
  * Node selection: deterministic, verifiable, without replacement.
  *
- * Canonical bitmap representation = 32-byte big-endian word (bit `i` lives in
- * byte `31 - (i >> 3)`, mask `1 << (i & 7)`), matching the wire / on-chain form.
+ * Canonical bitmap representation = 8-byte big-endian word (bit `i` lives in byte
+ * `7 - (i >> 3)`, mask `1 << (i & 7)`), the form the signed message and the gateway carry.
+ * Selection covers nodes only: a provider that signs a round is named by its key number, not by a bit.
  */
 import { keccak_256 } from "@noble/hashes/sha3.js";
 import {
@@ -28,12 +29,10 @@ export const SELECTION_WINDOW_MS = 1000n;
 /** Maximum hashing rounds before giving up (matches on-chain cap). */
 const MAX_ROUNDS = 65_536;
 
-const BITMAP_BYTES = 32;
-const MAX_NODES = BITMAP_BYTES * 8; // 256
-/**
- * Bits `[0, 64)` of the signers bitmap are operator nodes; bits `[64, 256)` are provider signers.
- */
+/** Node slots of a registry version: bit `i` of a node bitmap is slot `i`. */
 export const NODE_SLOTS = 64;
+/** Bytes of a node bitmap. */
+const BITMAP_BYTES = NODE_SLOTS / 8;
 const U32_MAX = 0xffff_ffff;
 
 /**
@@ -77,36 +76,21 @@ export function effectiveSelectionSize(
  * Selection, dispatch, tickets and slashing size the committee by this number, not by the wire
  * `signaturesRequired`, and the two draws are not nested (a node can sit in the `t - 1` draw and
  * not in the `t` draw), so a caller that draws with the wrong one disagrees with the gateway.
- * `provider` is `requireProvider` for a round about to be asked for, or the 32-byte signers bitmap
- * of an attestation (a provider round has a bit set in `[NODE_SLOTS, 256)`). Mirrors
- * `molpha_verifier::node_quorum`.
+ * `provider` is `requireProvider` for a round about to be asked for, or the `providerKeyId` of an
+ * attestation (0 when no provider signed). Mirrors `molpha_verifier::node_quorum`.
  */
 export function nodeQuorum(
   signaturesRequired: number,
-  provider: boolean | Uint8Array,
+  provider: boolean | number,
 ): number {
   const isProviderRound =
-    typeof provider === "boolean" ? provider : hasProviderBit(provider);
+    typeof provider === "boolean" ? provider : provider !== 0;
   return isProviderRound ? Math.max(signaturesRequired - 1, 0) : signaturesRequired;
 }
 
-/** Is any provider bit (`>= NODE_SLOTS`) set in the 32-byte big-endian `bitmap`? */
-export function hasProviderBit(bitmap: Uint8Array): boolean {
-  return providerBitCount(bitmap) > 0;
-}
-
-/** Number of provider bits (`>= NODE_SLOTS`) set in the 32-byte big-endian `bitmap`. */
-export function providerBitCount(bitmap: Uint8Array): number {
-  let count = 0;
-  for (let bit = NODE_SLOTS; bit < MAX_NODES; bit++) {
-    if (bitmapBitSet(bitmap, bit)) count++;
-  }
-  return count;
-}
-
-/** Is bit `bit` set in the 32-byte big-endian `bitmap`? */
+/** Is bit `bit` set in the 8-byte big-endian `bitmap`? */
 export function bitmapBitSet(bitmap: Uint8Array, bit: number): boolean {
-  if (bit < 0 || bit >= MAX_NODES) return false;
+  if (bit < 0 || bit >= NODE_SLOTS) return false;
   const byte = bitmap[BITMAP_BYTES - 1 - (bit >> 3)] ?? 0;
   return (byte & (1 << (bit & 7))) !== 0;
 }
@@ -129,26 +113,26 @@ export function selectedIndices(
 }
 
 /**
- * Set-bit indices of a 32-byte big-endian bitmap given as hex (`0x` optional), full 256-bit scan.
- * Short hex is left-padded, the way the gateway sends it (a bitmap with only bit 2 set is `"4"`);
- * hex longer than 32 bytes throws instead of being read from its first 32 bytes.
+ * Node slots set in an 8-byte big-endian node bitmap given as hex (`0x` optional), ascending.
+ * Short hex is left-padded (`"4"` is slot 2); hex longer than 8 bytes throws instead of being read
+ * from its first 8 bytes.
  */
-export function bitmapToIndices(signersBitmapHex: string): number[] {
-  const clean = signersBitmapHex.replace(/^0[xX]/, "");
+export function bitmapToIndices(nodeBitmapHex: string): number[] {
+  const clean = nodeBitmapHex.replace(/^0[xX]/, "");
   if (clean.length > BITMAP_BYTES * 2) {
     throw new RangeError(
-      `signersBitmap: expected at most ${BITMAP_BYTES} bytes, got ${Math.ceil(clean.length / 2)}`,
+      `nodeBitmap: expected at most ${BITMAP_BYTES} bytes, got ${Math.ceil(clean.length / 2)}`,
     );
   }
   return selectedIndices(
     hexToBytes(clean.padStart(BITMAP_BYTES * 2, "0")),
-    MAX_NODES,
+    NODE_SLOTS,
   );
 }
 
 /**
  * Rejection-sample `groupSize` distinct indices out of `nodeCount` from `seed`,
- * returning a 32-byte big-endian bitmap. Uses the complement optimization when
+ * returning an 8-byte big-endian bitmap. Uses the complement optimization when
  * `groupSize > nodeCount / 2` (sample the smaller set, then invert).
  */
 export function deriveGroupBitmap(
@@ -156,7 +140,7 @@ export function deriveGroupBitmap(
   nodeCount: number,
   groupSize: number,
 ): Uint8Array {
-  if (!Number.isInteger(nodeCount) || nodeCount <= 0 || nodeCount > MAX_NODES) {
+  if (!Number.isInteger(nodeCount) || nodeCount <= 0 || nodeCount > NODE_SLOTS) {
     throw new RangeError(
       `GroupBitmapDerivationFailed: invalid nodeCount ${nodeCount}`,
     );
@@ -221,19 +205,18 @@ export function deriveGroupBitmap(
 /**
  * Map a bitmap drawn over `liveSlots.length` ranks onto the slots they stand for: rank `r`
  * becomes slot `liveSlots[r]`. A registry whose members were removed leaves holes, and the
- * committee is drawn over the live nodes only. `liveSlots` are node slots, below {@link NODE_SLOTS}:
- * a provider record (slot 64 and up) is refused.
+ * committee is drawn over the live nodes only. A slot outside `0..`{@link NODE_SLOTS} is refused.
  */
 export function mapRanksToSlots(
   ranks: Uint8Array,
   liveSlots: readonly number[],
 ): Uint8Array {
-  // Every listed slot is checked, not only the drawn ones: a provider record in the list is a caller's
-  // mistake whichever way the draw falls.
+  // Every listed slot is checked, not only the drawn ones: a slot past the table is a caller's mistake
+  // whichever way the draw falls.
   for (const slot of liveSlots) {
     if (!Number.isInteger(slot) || slot < 0 || slot >= NODE_SLOTS) {
       throw new RangeError(
-        `invalid registry slot ${slot}: selection draws over node slots below ${NODE_SLOTS}, never over provider records`,
+        `invalid registry slot ${slot}: a registry version has ${NODE_SLOTS} node slots`,
       );
     }
   }
@@ -251,9 +234,9 @@ export function mapRanksToSlots(
  *
  * `nodeCount` is the registry's node slot count, holes included; at most {@link NODE_SLOTS} are drawn.
  * When `liveSlots` (ascending node slots that hold a member) is given and has fewer entries than
- * the node records, the draw runs over the live nodes and each drawn rank is mapped to its slot,
+ * the slot count, the draw runs over the live nodes and each drawn rank is mapped to its slot,
  * exactly as the program and the nodes do; without holes the result is the plain draw over the
- * slots. A count above {@link NODE_SLOTS} draws over the 64 node slots.
+ * slots.
  *
  * `requireProvider` draws a **provider round**: the committee of {@link nodeQuorum} nodes
  * (`signaturesRequired - 1`) plus the buffer, which is not contained in the committee round's draw.
@@ -269,14 +252,14 @@ export function deriveSelectionBitmap(
   requireProvider = false,
 ): Uint8Array {
   const seed = deriveSelectionSeed(sourceId, registryVersion, ts);
-  const nodeRecords = Math.min(nodeCount, NODE_SLOTS);
-  const drawn = liveSlots ? liveSlots.length : nodeRecords;
+  const slots = Math.min(nodeCount, NODE_SLOTS);
+  const drawn = liveSlots ? liveSlots.length : slots;
   const size = effectiveSelectionSize(
     nodeQuorum(signaturesRequired, requireProvider),
     redundancy,
     drawn,
   );
   const ranks = deriveGroupBitmap(seed, drawn, size);
-  if (!liveSlots || liveSlots.length === nodeRecords) return ranks;
+  if (!liveSlots || liveSlots.length === slots) return ranks;
   return mapRanksToSlots(ranks, liveSlots);
 }

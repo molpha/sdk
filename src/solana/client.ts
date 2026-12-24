@@ -1,8 +1,8 @@
 /**
  * `MolphaSolanaClient` — consumer on-chain surface only (subscribe, extend,
  * submitAttestation, readFeed/readPlan/readSubscription/readRegistry,
- * getRegistrySelectionConfig, verifyNodeKeysForPrivateApi). Built from an Anchor
- * `Program` over the vendored IDL (program `3d01170`, "Epoch settlements").
+ * getRegistrySelectionConfig, verifyAttestation/verifyProvenance, verifyNodeKeysForPrivateApi).
+ * Built from an Anchor `Program` over the vendored IDL.
  */
 import {
   AnchorProvider,
@@ -25,17 +25,25 @@ import type {
   Node,
   NodeKeyVerifierArgs,
   RegistrySelectionConfig,
+  SchnorrSignature,
 } from "../core/types.js";
-import { NODE_SLOTS, nodeQuorum } from "../core/selection.js";
+import { nodeQuorum } from "../core/selection.js";
 import {
+  type ProviderKeyView,
   type RegistryStateView,
   type RegistryView,
+  type SignerKey,
+  AttestationError,
+  assertProviderKeyActive,
   bitmapToIndices,
+  decodeProviderKeyAccount,
   decodeRegistryAccount,
   liveSlots,
-  type RegistryMemberKey,
+  namedProviderKey,
+  registrySigner,
   resolveSignerKeys,
 } from "./accounts.js";
+import { verifyAttestation, verifyProvenance } from "./verify.js";
 import {
   getAssociatedTokenAddressSync,
   setComputeUnitLimit,
@@ -49,8 +57,10 @@ import {
 } from "./kit.js";
 import {
   feedPda,
+  memberPda,
   planPda,
   protocolConfigPda,
+  providerKeyPda,
   registryPda,
   registryStatePda,
   subscriptionPda,
@@ -71,9 +81,8 @@ const MAX_COMPUTE_UNIT_LIMIT = 1_400_000;
 /**
  * Compute units to request for a `submit_attestation` carrying `signerCount` signatures.
  *
- * The program's LiteSVM benchmark measures the whole transaction at about `43k + 9.1k` units per
- * signer (119k at 8 signers, 155k at 12, 208k at 18), so the old flat 1.4M request was 7-10 times
- * what a typical aggregate uses. That matters once a priority fee is attached, because it is
+ * The program's LiteSVM benchmark measures about `46k + 8.6k` units per signer (115k at 8 signers,
+ * 150k at 12, 201k at 18), 7-10 times less than the 1.4M maximum. That matters once a priority fee is attached, because it is
  * priced per requested unit, and for how the scheduler packs blocks. The estimate adds 15% and a
  * fixed 10k: the program's selection check costs a little more on some registries than the
  * benchmark's, and a limit that is hit fails the transaction for good.
@@ -105,10 +114,10 @@ export function estimateSubmitBatchComputeUnits(
 
 /**
  * Bytes of `submit_attestation` instruction data with no raw value: the 8 byte discriminator, the
- * payload (32 + 32 + 4 + 1 + 8), the signature (32 + 20 + 32), the empty `Option` and the coalition
- * key (32 + 32).
+ * payload (32 + 32 + 4 + 1 + 8), the signature (32 + 20 + 8 + 4), the empty `Option` and the
+ * coalition key (32 + 32).
  */
-export const SUBMIT_INSTRUCTION_DATA_BYTES = 234;
+export const SUBMIT_INSTRUCTION_DATA_BYTES = 214;
 
 const PLACEHOLDER_BLOCKHASH = "11111111111111111111111111111111";
 
@@ -152,16 +161,25 @@ function transactionSize(
   return size;
 }
 
+/** What changes the size of a submit transaction; see {@link estimateSubmitTransactionSize}. */
+export interface SubmitSizeOptions {
+  distinctSigners?: number;
+  priorityFee?: boolean;
+  /** The attestations are signed by a provider, all with the same key. */
+  providerRound?: boolean;
+}
+
 /**
  * Serialized size of a transaction with `count` attestations of `signerCount` signers each, to plan
- * a batch before there is one. `submit_attestation` takes no signer accounts (the program reads the
- * signers' keys from the registry snapshot), so the size does not depend on `signerCount` or
- * `opts.distinctSigners`; both are kept so existing callers still compile.
+ * a batch before there is one. `submit_attestation` takes no node accounts (the program reads the
+ * nodes' keys from the registry snapshot), so the size does not depend on `signerCount` or
+ * `opts.distinctSigners`; both are kept so existing callers still compile. A provider round names one
+ * more account, the provider's key: set `opts.providerRound` when the batch is signed by a provider.
  */
 export function estimateSubmitTransactionSize(
   count: number,
   signerCount: number,
-  opts: { distinctSigners?: number; priorityFee?: boolean } = {},
+  opts: SubmitSizeOptions = {},
 ): number {
   const key = () => web3.Keypair.generate().publicKey;
   const [payer, registry, feed, protocolConfig, program] = [
@@ -171,6 +189,8 @@ export function estimateSubmitTransactionSize(
     key(),
     key(),
   ];
+  // Anchor's placeholder for an optional account that is not passed is the program id.
+  const providerKey = opts.providerRound ? key() : program;
   void signerCount;
   const instructions: web3.TransactionInstruction[] = [setComputeUnitLimit(1)];
   if (opts.priorityFee) instructions.push(setComputeUnitPrice(1));
@@ -181,6 +201,7 @@ export function estimateSubmitTransactionSize(
         keys: [
           { pubkey: payer, isSigner: true, isWritable: true },
           { pubkey: registry, isSigner: false, isWritable: false },
+          { pubkey: providerKey, isSigner: false, isWritable: false },
           { pubkey: feed, isSigner: false, isWritable: true },
           { pubkey: protocolConfig, isSigner: false, isWritable: false },
           {
@@ -199,7 +220,7 @@ export function estimateSubmitTransactionSize(
 /** The most attestations of `signerCount` signers that fit in one transaction; see {@link estimateSubmitTransactionSize}. */
 export function maxAttestationsPerTransaction(
   signerCount: number,
-  opts: { distinctSigners?: number; priorityFee?: boolean } = {},
+  opts: SubmitSizeOptions = {},
 ): number {
   let count = 0;
   while (
@@ -210,8 +231,11 @@ export function maxAttestationsPerTransaction(
   return count;
 }
 
-/** How long a registry read is reused. A registry version's node list never changes. */
-const REGISTRY_CACHE_MS = 30_000;
+/**
+ * How long a registry or provider key read is reused. A registry version's node list and a provider
+ * key never change; a version's grace period and a key's revocation are written later.
+ */
+const ACCOUNT_CACHE_MS = 30_000;
 /** Cap on remembered coalition keys, so a long-lived client stays bounded. */
 const KEY_CACHE_LIMIT = 8_192;
 /** How long a recent-prioritization-fee read is reused. */
@@ -305,7 +329,10 @@ export interface FeedAccount {
   /** u64 unix MILLISECONDS (the round's gateway-assigned timestamp). */
   timestamp: BN;
   signaturesRequired: number;
-  signersBitmap: number[];
+  /** u64: bit `i` is node slot `i` of the registry version. */
+  nodeBitmap: BN;
+  /** Number of the provider key that signed, 0 when no provider did. */
+  providerKeyId: number;
   registryVersion: number;
   bump: number;
 }
@@ -323,7 +350,8 @@ export interface SubmitAttestationArgs {
     signature: {
       aggSigS: number[];
       commitment: number[];
-      signersBitmap: number[];
+      nodeBitmap: BN;
+      providerKeyId: number;
     };
   };
   /** Optional preimage when `payload.value` is `keccak256(rawValue)`. */
@@ -345,8 +373,9 @@ export interface SubmitAttestationOptions {
    */
   priorityFeeMicroLamports?: number | "auto";
   /**
-   * Precomputed signer coalition key. When omitted, the client sums the signers' secp256k1 keys
-   * from the round's registry snapshot ({@link computeCoalitionKey}).
+   * Precomputed signer coalition key. When omitted, the client sums the signers' secp256k1 keys:
+   * the nodes' from the round's registry snapshot and the provider's from its `ProviderKey` account
+   * ({@link computeCoalitionKey}).
    */
   coalitionKey?: CoalitionKey;
   /**
@@ -362,11 +391,29 @@ export type SubmitAttestationsOptions = Pick<
   "computeUnitLimit" | "priorityFeeMicroLamports"
 >;
 
-interface NodeAccount {
-  secp256k1PubkeyX?: Uint8Array | number[];
-  secp256k1PubkeyY?: Uint8Array | number[];
-  secp256k1_pubkey_x?: Uint8Array | number[];
-  secp256k1_pubkey_y?: Uint8Array | number[];
+/** The `Member` fields read here: a node's current secp256k1 key. */
+interface MemberAccount {
+  x: number[];
+  y: number[];
+}
+
+type AccountCache<T> = Map<number, { at: number; value: Promise<T> }>;
+
+/** The entry for `id`, read again after {@link ACCOUNT_CACHE_MS}. A failed read is not kept. */
+function cached<T>(
+  cache: AccountCache<T>,
+  id: number,
+  read: () => Promise<T>,
+): Promise<T> {
+  const now = Date.now();
+  const hit = cache.get(id);
+  if (hit && now - hit.at < ACCOUNT_CACHE_MS) return hit.value;
+  const value = read();
+  cache.set(id, { at: now, value });
+  value.catch(() => {
+    if (cache.get(id)?.value === value) cache.delete(id);
+  });
+  return value;
 }
 
 interface CreateClientOpts {
@@ -378,13 +425,11 @@ interface CreateClientOpts {
 }
 
 export class MolphaSolanaClient {
-  // Registry reads and signer keys are shared by every submit that names the same registry
-  // version, so a fleet of feeds reads them once. Promises are cached, so concurrent submits
+  // Registry and provider key reads are shared by every submit that names the same registry version
+  // or key, so a fleet of feeds reads them once. Promises are cached, so concurrent submits
   // coalesce; a failed read is dropped and retried by the next call.
-  private readonly registryCache = new Map<
-    number,
-    { at: number; value: Promise<RegistryView> }
-  >();
+  private readonly registryCache: AccountCache<RegistryView> = new Map();
+  private readonly providerKeyCache: AccountCache<ProviderKeyView> = new Map();
   private readonly coalitionCache = new Map<string, CoalitionKey>();
   private priorityFeeCache?: { at: number; value: Promise<number> };
 
@@ -446,6 +491,50 @@ export class MolphaSolanaClient {
   async readRegistry(version?: number): Promise<RegistryView> {
     const target = version ?? (await this.fetchRegistryState()).currentVersion;
     return this.fetchRegistry(target);
+  }
+
+  /** Read a provider key by its number (an attestation's `providerKeyId`), or `null` if there is none. */
+  async readProviderKey(keyId: number): Promise<ProviderKeyView | null> {
+    const address = providerKeyPda(keyId, this.programId);
+    const data = await this.fetchAccountData(
+      address,
+      "ProviderKey",
+      `Provider key ${keyId}`,
+    );
+    return data && decodeProviderKeyAccount(data);
+  }
+
+  /**
+   * Verify an attestation off chain, without sending anything: reads the registry version and the
+   * provider key it names and runs the program's checks ({@link verifyAttestation}). Throws
+   * {@link AttestationError} for the rule that refused it. Freshness, source, quorum and replay policy
+   * stay with the caller.
+   */
+  async verifyAttestation(attestation: Attestation): Promise<void> {
+    const { registry, providerKey } = await this.readSigners(attestation);
+    verifyAttestation(attestation, registry, providerKey);
+  }
+
+  /**
+   * {@link MolphaSolanaClient.verifyAttestation}, then require that the provider with member id
+   * `providerId` (the number `source.provenance.provider` names) signed.
+   */
+  async verifyProvenance(
+    attestation: Attestation,
+    providerId: number,
+  ): Promise<void> {
+    const { registry, providerKey } = await this.readSigners(attestation);
+    verifyProvenance(attestation, registry, providerKey, providerId);
+  }
+
+  /** The accounts an attestation's signers are resolved from, read fresh. */
+  private async readSigners(attestation: Attestation) {
+    const { providerKeyId } = attestation.signature;
+    const [registry, providerKey] = await Promise.all([
+      this.fetchRegistry(attestation.payload.registryVersion),
+      providerKeyId === 0 ? null : this.readProviderKey(providerKeyId),
+    ]);
+    return { registry, providerKey };
   }
 
   /** Fetch a plan's on-chain terms, including the USDC `subscriptionPrice` charged on `subscribe`. */
@@ -591,11 +680,11 @@ export class MolphaSolanaClient {
    * Submit a gateway attestation via `submit_attestation`. The feed account for
    * `(sourceId, signaturesRequired, submitter)` is created on first use.
    *
-   * The instruction takes the round's `Registry` snapshot and a {@link CoalitionKey} argument, and
-   * no signer accounts: the program reads each signer's key from the snapshot's record for its bit.
-   * Unless `opts.coalitionKey` is given the SDK sums the same keys client-side from the same
-   * snapshot (`computeCoalitionKey`); the program only checks the key, so a wrong one fails the
-   * transaction and nothing else.
+   * The instruction takes the round's `Registry` snapshot, the `ProviderKey` account when the
+   * attestation names one, and a {@link CoalitionKey} argument. There are no node accounts: the
+   * program reads each node's key from the snapshot's record for its bit. Unless `opts.coalitionKey`
+   * is given the SDK sums the same keys client-side from the same accounts (`computeCoalitionKey`);
+   * the program only checks the key, so a wrong one fails the transaction and nothing else.
    *
    * `opts.rawValue` is for values longer than 32 bytes: the signed `payload.value` must be
    * `keccak256(rawValue)`; {@link buildSubmitAttestationArgs} validates that before send.
@@ -645,8 +734,8 @@ export class MolphaSolanaClient {
    * distinct timestamps. They need not share a registry version or a signer set. Values longer than
    * 32 bytes (`rawValue`) are not supported here: submit those with {@link submitAttestation}.
    *
-   * @throws {BatchTooLargeError} when they do not fit in one transaction (about three do with
-   *   three signers; see {@link maxAttestationsPerTransaction}). Nothing is sent.
+   * @throws {BatchTooLargeError} when they do not fit in one transaction (four do without a
+   *   priority fee, three with one or with a provider key; see {@link maxAttestationsPerTransaction}). Nothing is sent.
    */
   async submitAttestations(
     attestations: Attestation[],
@@ -739,20 +828,17 @@ export class MolphaSolanaClient {
     const { payload, signature: schnorr } = attestation;
     const sourceId = toFixedBytes(payload.sourceId, 32, "sourceId");
     const submitter = this.wallet;
-    const registry = await this.fetchRegistryCached(payload.registryVersion);
-    const signerKeys = resolveSignerKeys(schnorr.signersBitmap, registry);
-    assertSignerCount(
-      bitmapToIndices(schnorr.signersBitmap),
-      payload.signaturesRequired,
-      registry,
-    );
+    const { providerKeyId } = schnorr;
+    const [registry, providerKey] = await Promise.all([
+      this.fetchRegistryCached(payload.registryVersion),
+      providerKeyId === 0 ? null : this.fetchProviderKeyCached(providerKeyId),
+    ]);
+    assertSignerCount(schnorr, payload.signaturesRequired, registry);
+    if (providerKey) assertProviderKeyActive(providerKey, payload.timestamp);
+    const signerKeys = resolveSignerKeys(schnorr, registry, providerKey);
     const coalitionKey =
       opts?.coalitionKey ??
-      this.computeSignerCoalitionKey(
-        signerKeys,
-        registry,
-        schnorr.signersBitmap,
-      );
+      this.computeSignerCoalitionKey(signerKeys, registry, schnorr);
     const feed = feedPda(
       sourceId,
       payload.signaturesRequired,
@@ -768,6 +854,11 @@ export class MolphaSolanaClient {
       accounts: {
         submitter,
         registry: registryPda(payload.registryVersion, this.programId),
+        // `null` is Anchor's "not passed": it fills the slot with the program id.
+        providerKey:
+          providerKeyId === 0
+            ? null
+            : providerKeyPda(providerKeyId, this.programId),
         feed,
         protocolConfig: protocolConfigPda(this.programId),
         systemProgram: SYSTEM_PROGRAM_ADDRESS,
@@ -777,18 +868,19 @@ export class MolphaSolanaClient {
     };
   }
 
-  /** The registry for `version`, reused for {@link REGISTRY_CACHE_MS}. */
+  /** The registry for `version`, reused for {@link ACCOUNT_CACHE_MS}. */
   private fetchRegistryCached(version: number): Promise<RegistryView> {
-    const now = Date.now();
-    const hit = this.registryCache.get(version);
-    if (hit && now - hit.at < REGISTRY_CACHE_MS) return hit.value;
-    const value = this.fetchRegistry(version);
-    this.registryCache.set(version, { at: now, value });
-    value.catch(() => {
-      if (this.registryCache.get(version)?.value === value)
-        this.registryCache.delete(version);
+    return cached(this.registryCache, version, () =>
+      this.fetchRegistry(version),
+    );
+  }
+
+  /** The provider key numbered `keyId`, reused for {@link ACCOUNT_CACHE_MS}. Throws when there is none. */
+  private fetchProviderKeyCached(keyId: number): Promise<ProviderKeyView> {
+    return cached(this.providerKeyCache, keyId, async () => {
+      const key = await this.readProviderKey(keyId);
+      return namedProviderKey(keyId, key)!;
     });
-    return value;
   }
 
   private async resolvePriorityFee(
@@ -837,15 +929,15 @@ export class MolphaSolanaClient {
   }
 
   /**
-   * Sum of the signers' keys as the round's registry snapshot records them. A version's records never
-   * change, so the sum for one (registry version, signer set) is reused.
+   * Sum of the signers' keys. A version's records and a provider key never change, so the sum for one
+   * (registry version, nodes, provider key) is reused.
    */
   private computeSignerCoalitionKey(
-    signerKeys: RegistryMemberKey[],
+    signerKeys: SignerKey[],
     registry: RegistryView,
-    signersBitmap: string,
+    signature: SchnorrSignature,
   ): CoalitionKey {
-    const setKey = `${registry.version}:${signersBitmap}`;
+    const setKey = `${registry.version}:${signature.nodeBitmap}:${signature.providerKeyId}`;
     const known = this.coalitionCache.get(setKey);
     if (known) return known;
     if (this.coalitionCache.size >= KEY_CACHE_LIMIT)
@@ -875,7 +967,7 @@ export class MolphaSolanaClient {
 
   /**
    * Authenticate gateway-provided private API encryption keys against the
-   * on-chain Node accounts of the round's registry snapshot (`registry.nodes[index]`).
+   * on-chain `Member` accounts of the nodes in the round's registry snapshot.
    */
   async verifyNodeKeysForPrivateApi(args: NodeKeyVerifierArgs): Promise<void> {
     const registry = await this.fetchRegistry(args.registryVersion);
@@ -883,21 +975,17 @@ export class MolphaSolanaClient {
 
     await Promise.all(
       selectedNodes.map(async (node) => {
-        const nodeAddress = registry.nodes[node.index];
-        if (
-          node.index >= registry.nodeCount ||
-          nodeAddress === undefined ||
-          nodeAddress === null
-        ) {
+        const record = registrySigner(registry, node.index);
+        if (!record) {
           throw new Error(
-            `Gateway selected node ${node.index} is not a live member of registry ${registry.version} (node_count ${registry.nodeCount}, holes included)`,
+            `Gateway selected node ${node.index} is not a live node of registry ${registry.version} (node_count ${registry.nodeCount}, holes included)`,
           );
         }
-        const account = await this.fetchNodeAccount(nodeAddress, node.index);
+        const member = await this.fetchMember(record.memberId, node.index);
         const onChainKey = secp256k1PublicKeyFromCoordinates(
-          nodeCoordinate(account, "secp256k1PubkeyX", "secp256k1_pubkey_x"),
-          nodeCoordinate(account, "secp256k1PubkeyY", "secp256k1_pubkey_y"),
-          `Node(${nodeAddress}) secp256k1 public key`,
+          Uint8Array.from(member.x),
+          Uint8Array.from(member.y),
+          `Member ${record.memberId} secp256k1 public key`,
         );
         const gatewayKey = normalizeSecp256k1PublicKeyHex(
           node.signingKey,
@@ -905,7 +993,7 @@ export class MolphaSolanaClient {
         );
         if (gatewayKey !== onChainKey) {
           throw new Error(
-            `Gateway selected node ${node.index} signingKey does not match on-chain Node(${nodeAddress})`,
+            `Gateway selected node ${node.index} signingKey does not match on-chain member ${record.memberId}`,
           );
         }
       }),
@@ -936,52 +1024,64 @@ export class MolphaSolanaClient {
     const state = await this.accounts.registryState.fetch(
       registryStatePda(this.programId),
     );
-    return {
-      currentVersion: state.currentVersion,
-      nextVersion: state.nextVersion,
-    };
+    return { currentVersion: state.currentVersion };
   }
 
   private async fetchRegistry(version: number): Promise<RegistryView> {
     const address = registryPda(version, this.programId);
-    // A header followed by the node records and the provider records (each with its signing key),
-    // decoded here because the IDL describes the header only.
+    const data = await this.fetchAccountData(
+      address,
+      "Registry",
+      `Registry version ${version}`,
+    );
+    if (!data) {
+      throw new Error(`Registry version ${version} (${address}) does not exist`);
+    }
+    return decodeRegistryAccount(data);
+  }
+
+  /**
+   * Raw data of one of the program's accounts, or `null` when it does not exist: the owner and the
+   * discriminator of the IDL account `name` are checked, the layout is the caller's to decode.
+   */
+  private async fetchAccountData(
+    address: Address,
+    name: string,
+    label: string,
+  ): Promise<Uint8Array | null> {
     const info = await this.program.provider.connection.getAccountInfo(
       toPublicKey(address),
     );
-    if (!info) {
-      throw new Error(`Registry version ${version} (${address}) does not exist`);
-    }
+    if (!info) return null;
     if (!info.owner.equals(toPublicKey(this.programId))) {
       throw new Error(
-        `Registry version ${version} (${address}) is owned by ${info.owner.toBase58()}, not the program ${this.programId}`,
+        `${label} (${address}) is owned by ${info.owner.toBase58()}, not the program ${this.programId}`,
       );
     }
     // Anchor's `Program` camel-cases IDL names, so match either spelling.
     const discriminator = this.program.idl.accounts?.find(
-      (account) => account.name.toLowerCase() === "registry",
+      (account) => account.name.toLowerCase() === name.toLowerCase(),
     )?.discriminator;
     if (
       discriminator !== undefined &&
       !discriminator.every((byte, i) => info.data[i] === byte)
     ) {
-      throw new Error(
-        `Registry version ${version} (${address}) is not a Registry account`,
-      );
+      throw new Error(`${label} (${address}) is not a ${name} account`);
     }
-    return decodeRegistryAccount(Uint8Array.from(info.data));
+    return Uint8Array.from(info.data);
   }
 
-  private async fetchNodeAccount(
-    nodeAddress: Address,
+  private async fetchMember(
+    memberId: number,
     selectedNodeIndex: number,
-  ): Promise<NodeAccount> {
+  ): Promise<MemberAccount> {
+    const address = memberPda(memberId, this.programId);
     try {
-      return await this.accounts.node.fetch(nodeAddress);
+      return await this.accounts.member.fetch(address);
     } catch (err) {
       const detail = err instanceof Error ? err.message : String(err);
       throw new Error(
-        `Failed to fetch on-chain Node(${nodeAddress}) for selected node ${selectedNodeIndex}: ${detail}`,
+        `Failed to fetch on-chain member ${memberId} (${address}) for selected node ${selectedNodeIndex}: ${detail}`,
         { cause: err },
       );
     }
@@ -1005,7 +1105,7 @@ export class MolphaSolanaClient {
 /**
  * Build the Anchor `SubmitAttestationArgs` for a gateway result: `{ attestation: { payload,
  * signature }, rawValue, coalitionKey }`. `coalitionKey` is the affine sum of the signers'
- * keys (see `computeCoalitionKey`).
+ * keys, the provider's included (see `computeCoalitionKey`).
  */
 export function buildSubmitAttestationArgs(
   attestation: Attestation,
@@ -1048,9 +1148,10 @@ export function buildSubmitAttestationArgs(
             "signature.commitmentAddr",
           ),
         ),
-        signersBitmap: Array.from(
-          toFixedBytes(signature.signersBitmap, 32, "signature.signersBitmap"),
+        nodeBitmap: new BN(
+          toFixedBytes(signature.nodeBitmap, 8, "signature.nodeBitmap"),
         ),
+        providerKeyId: signature.providerKeyId,
       },
     },
     rawValue: rawValue != null ? toAnchorBytes(rawValue) : null,
@@ -1071,35 +1172,37 @@ function attestationPreimage(attestation: Attestation): Uint8Array | undefined {
 }
 
 /**
- * Mirror the program's signer-count bounds (`verify_attestation_core` and the verifier's quorum
- * rule) for the signer `bits` of an attestation. Every signer counts toward the threshold, a
- * provider (bit `>= NODE_SLOTS`) included; the credit bound counts node bits only, against the
- * round's node quorum, which is one less when the provider signed; and an attestation carries at
- * most one provider bit:
- * `signaturesRequired <= bits`, `nodes <= nodeQuorum + redundancyBuffer`, `providers <= 1`.
- * The checks run in the program's order, so the first error is the one the chain would return.
+ * Mirror the bounds the program puts on an attestation's signers before it verifies the signature
+ * (`verify_attestation_core`): `signaturesRequired` is at least the registry version's
+ * `minSignatures`, and the nodes number from the round's node quorum (one less than
+ * `signaturesRequired` when a provider signed) up to that plus the redundancy buffer. The checks run
+ * in the program's order, so the first error is the one the chain would return.
  */
 export function assertSignerCount(
-  bits: readonly number[],
+  signature: Pick<SchnorrSignature, "nodeBitmap" | "providerKeyId">,
   signaturesRequired: number,
-  registry: Pick<RegistryView, "redundancyBuffer" | "version">,
+  registry: Pick<
+    RegistryView,
+    "minSignatures" | "redundancyBuffer" | "version"
+  >,
 ): void {
-  const providers = bits.filter((bit) => bit >= NODE_SLOTS).length;
-  const nodes = bits.length - providers;
-  if (bits.length < signaturesRequired) {
-    throw new Error(
-      `QuorumBelowThreshold: ${bits.length} signers < signaturesRequired ${signaturesRequired}`,
+  if (signaturesRequired < registry.minSignatures) {
+    throw new AttestationError(
+      "SignaturesBelowMinSigners",
+      `signaturesRequired ${signaturesRequired} is below the ${registry.minSignatures} registry ${registry.version} asks for`,
     );
   }
-  const quorum = nodeQuorum(signaturesRequired, providers > 0);
+  const nodes = bitmapToIndices(signature.nodeBitmap).length;
+  const quorum = nodeQuorum(signaturesRequired, signature.providerKeyId);
+  const quorumLabel = `node quorum ${quorum} (signaturesRequired ${signaturesRequired}${signature.providerKeyId !== 0 ? ", less one for the provider" : ""})`;
+  if (nodes < quorum) {
+    throw new Error(
+      `QuorumBelowThreshold: ${nodes} node signers < ${quorumLabel}`,
+    );
+  }
   if (nodes > quorum + registry.redundancyBuffer) {
     throw new Error(
-      `CreditedExceedsSelection: ${nodes} node signers > node quorum ${quorum} (signaturesRequired ${signaturesRequired}${providers > 0 ? ", less one for the provider" : ""}) + redundancy buffer ${registry.redundancyBuffer} of registry ${registry.version}`,
-    );
-  }
-  if (providers > 1) {
-    throw new Error(
-      `InvalidSignersBitmap: ${providers} provider bits set; an attestation carries at most one`,
+      `CreditedExceedsSelection: ${nodes} node signers > ${quorumLabel} + redundancy buffer ${registry.redundancyBuffer} of registry ${registry.version}`,
     );
   }
 }
@@ -1132,18 +1235,6 @@ function toUsdcBaseUnits(amount: bigint | number | BN, label: string): bigint {
     return BigInt(amount);
   }
   return BigInt(amount.toString());
-}
-
-function nodeCoordinate(
-  account: NodeAccount,
-  camelCaseField: "secp256k1PubkeyX" | "secp256k1PubkeyY",
-  snakeCaseField: "secp256k1_pubkey_x" | "secp256k1_pubkey_y",
-): Uint8Array {
-  const value = account[camelCaseField] ?? account[snakeCaseField];
-  if (!(value instanceof Uint8Array) && !Array.isArray(value)) {
-    throw new Error(`Node account is missing ${camelCaseField}`);
-  }
-  return toFixedBytes(Uint8Array.from(value), 32, `Node.${camelCaseField}`);
 }
 
 function selectedNodesForVerifier(args: NodeKeyVerifierArgs): Node[] {

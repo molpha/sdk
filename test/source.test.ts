@@ -177,7 +177,7 @@ describe("builders", () => {
     expect(verifyPreimage(abc, "61zz63")).toBe(false);
     expect(() =>
       formatValue("f".repeat(63), { type: "int256", decimals: 0 }),
-    ).toThrow(/unpadded hex|hex string expected/);
+    ).toThrow(/unpadded hex|hex string expected|hex characters in even length/);
   });
 
   it("checks chain bounds against the published list", () => {

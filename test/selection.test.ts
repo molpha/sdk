@@ -52,11 +52,11 @@ describe("effectiveSelectionSize", () => {
 });
 
 describe("bitmap bit helpers", () => {
-  it("round-trips set bits in the 32-byte big-endian word", () => {
-    const bitmap = new Uint8Array(32);
+  it("round-trips set bits in the 8-byte big-endian word", () => {
+    const bitmap = new Uint8Array(8);
     // bit 0 lives in the last byte, lsb.
-    bitmap[31] = 0b0000_0101; // bits 0 and 2
-    bitmap[30] = 0b0000_0010; // bit 9
+    bitmap[7] = 0b0000_0101; // bits 0 and 2
+    bitmap[6] = 0b0000_0010; // bit 9
     expect(bitmapBitSet(bitmap, 0)).toBe(true);
     expect(bitmapBitSet(bitmap, 1)).toBe(false);
     expect(bitmapBitSet(bitmap, 2)).toBe(true);
@@ -91,6 +91,13 @@ describe("deriveGroupBitmap", () => {
     expect(selectedIndices(deriveGroupBitmap(seed, 10, 0), 10)).toEqual([]);
   });
 
+  it("throws past the 64 node slots", () => {
+    expect(selectedIndices(deriveGroupBitmap(seed, 64, 64), 64)).toHaveLength(64);
+    for (const nodeCount of [65, 128, 256]) {
+      expect(() => deriveGroupBitmap(seed, nodeCount, 5)).toThrow(/invalid nodeCount/);
+    }
+  });
+
   it("throws when groupSize > nodeCount", () => {
     expect(() => deriveGroupBitmap(seed, 5, 9)).toThrow(/GroupBitmapDerivationFailed/);
   });
@@ -98,10 +105,10 @@ describe("deriveGroupBitmap", () => {
   it("matches on-chain vector fixtures", () => {
     const seed = new Uint8Array(32).fill(0x11);
     const cases = [
-      [8, 3, "0000000000000000000000000000000000000000000000000000000000000038"],
-      [10, 7, "00000000000000000000000000000000000000000000000000000000000003d3"],
-      [16, 5, "0000000000000000000000000000000000000000000000000000000000002c30"],
-      [32, 20, "00000000000000000000000000000000000000000000000000000000d7ddb3a1"],
+      [8, 3, "0000000000000038"],
+      [10, 7, "00000000000003d3"],
+      [16, 5, "0000000000002c30"],
+      [32, 20, "00000000d7ddb3a1"],
     ] as const;
 
     for (const [nodeCount, groupSize, expectedHex] of cases) {
@@ -116,18 +123,15 @@ describe("deriveGroupBitmap", () => {
   /**
    * `NodeGroupBitmapLib.t.sol::test_derive_rejection_bound_matches_offchain_for_power_of_two_nodes`.
    * Each seed draws a limb in `[floor((2^32 - 1) / n) * n, 2^32)` before the group fills, so an
-   * EVM verifier still on the old `2^32 - (2^32 mod n)` bound derives a different committee.
+   * verifier still on the old `2^32 - (2^32 mod n)` bound derives a different committee.
    * The general vectors above never reach that window.
    */
   it("matches the EVM rejection bound for power-of-two node counts", () => {
     const cases = [
-      [334439n, 256, 1, 0x80000n],
-      [334439n, 256, 255, (1n << 256n) - 1n - (1n << 19n)],
       [8056727n, 16, 5, 0x4125n],
       [8056727n, 16, 9, 0xbad2n],
       [6196587n, 32, 20, 0xd7b6d51en],
       [10846639n, 64, 2, 0x100000080000n],
-      [6196587n, 128, 5, 0x82000000000000800000000010040n],
     ] as const;
 
     for (const [seed, nodeCount, groupSize, expected] of cases) {

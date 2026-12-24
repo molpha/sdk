@@ -1,7 +1,7 @@
 /**
  * Byte encoding primitives. Isomorphic — no `Buffer`, no `fs`. All byte work is
- * `Uint8Array` + `@noble/hashes/utils.js`. The canonical selection-bitmap and value
- * representation is a 32-byte big-endian word; `bigint` is used only for internal
+ * `Uint8Array` + `@noble/hashes/utils.js`. The canonical value representation is a 32-byte
+ * big-endian word and the canonical node bitmap an 8-byte one; `bigint` is used only for internal
  * sampling/packing math and is never exposed on the wire.
  */
 import {
