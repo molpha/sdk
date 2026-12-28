@@ -13,7 +13,7 @@ import {
   resolveSignerKeys,
   type RegistryView,
 } from "../src/solana/accounts.js";
-import { addressFromBytes } from "../src/solana/kit.js";
+import { nodeBitmap, registryAccountBytes } from "./fixtures/registry-bytes.js";
 
 /** The vectors the verifier crate pins: `molpha-verifier/tests/fixtures/selection_holes.vectors`. */
 const vectors = readFileSync(
@@ -29,11 +29,11 @@ const vectors = readFileSync(
   });
 
 /**
- * The live NODE slots of a case's live bitmap. Bits 64 and up are provider records: live records of
- * the table that selection never draws, so a case selects what it would without them.
+ * The live node slots of a case's live bitmap. The file writes bitmaps as 32-byte words, and some set
+ * bits from 64 up: no node has such a slot, so readers ignore them.
  */
 function liveSlotsOfBitmap(liveHex: string): number[] {
-  const live = hexToBytes(liveHex);
+  const live = hexToBytes(liveHex).subarray(24);
   const slots: number[] = [];
   for (let slot = 0; slot < NODE_SLOTS; slot++) if (bitmapBitSet(live, slot)) slots.push(slot);
   return slots;
@@ -53,7 +53,7 @@ describe("selection over a registry with holes", () => {
         BigInt(v.timestamp),
         live,
       );
-      expect(bytesToHex(got).replace(/^0x/, "")).toBe(v.expected);
+      expect("00".repeat(24) + bytesToHex(got)).toBe(v.expected);
     }
   });
 
@@ -85,102 +85,66 @@ describe("selection over a registry with holes", () => {
   });
 
   it("maps ranks to slots", () => {
-    const ranks = new Uint8Array(32);
-    ranks[31] = 0b101; // ranks 0 and 2
+    const ranks = new Uint8Array(8);
+    ranks[7] = 0b101; // ranks 0 and 2
     const mapped = mapRanksToSlots(ranks, [3, 7, 9]);
     expect([3, 7, 9].map((slot) => bitmapBitSet(mapped, slot))).toEqual([true, false, true]);
   });
 });
 
 describe("registry snapshots with holes", () => {
-  /** A registry account: node slots, then provider slots, each a fill byte or a hole. */
-  function account(
-    slots: Array<number | null>,
-    version = 5,
-    providers: Array<number | null> = [],
-  ): Uint8Array {
-    const records = [...slots, ...providers];
-    const data = new Uint8Array(32 + records.length * 96);
-    const view = new DataView(data.buffer);
-    view.setBigInt64(8, 0n, true);
-    view.setBigInt64(16, 100n, true);
-    view.setUint32(24, version, true);
-    data[28] = slots.length;
-    data[29] = providers.length;
-    data[30] = 2;
-    records.forEach((fill, index) => {
-      if (fill !== null) data.fill(fill, 32 + index * 96, 32 + index * 96 + 32);
-    });
-    return data;
-  }
+  /** A registry account: each slot the member id of its node, or a hole. */
+  const registryOf = (slots: Array<number | null>): RegistryView =>
+    decodeRegistryAccount(
+      registryAccountBytes({
+        version: 5,
+        redundancyBuffer: 2,
+        activeFrom: 100n,
+        nodes: slots.map((memberId) =>
+          memberId === null ? null : { memberId, x: "11".repeat(32), y: "22".repeat(32) },
+        ),
+      }),
+    );
+  const keysOf = (registry: RegistryView, ...slots: number[]) =>
+    resolveSignerKeys({ nodeBitmap: nodeBitmap(...slots), providerKeyId: 0 }, registry);
 
   it("decodes holes as null and keeps the other slots in place", () => {
-    const registry = decodeRegistryAccount(account([1, null, 3, 4]));
+    const registry = registryOf([1, null, 3, 4]);
     expect(registry).toMatchObject({ version: 5, nodeCount: 4, redundancyBuffer: 2, activeFrom: 100n });
     expect(registry.nodes[1]).toBeNull();
-    expect(registry.nodes[2]).toBe(addressFromBytes(new Uint8Array(32).fill(3)));
+    expect(registry.nodes[2]?.memberId).toBe(3);
     expect(liveSlots(registry)).toEqual([0, 2, 3]);
   });
 
-  it("rejects a table shorter than its slot count", () => {
-    const data = account([1, 2, 3]);
-    expect(() => decodeRegistryAccount(data.subarray(0, data.length - 1))).toThrow(/claims 3 slots/);
+  it("tells a hole by its empty key, not by member id 0", () => {
+    const registry = registryOf([0, null, 7]);
+    expect(registry.nodes[0]).toMatchObject({ memberId: 0 });
+    expect(liveSlots(registry)).toEqual([0, 2]);
+    expect(keysOf(registry, 0, 2)).toHaveLength(2);
   });
 
-  it("refuses a signer bit on a hole or past the last slot", () => {
-    const registry: RegistryView = decodeRegistryAccount(account([1, null, 3]));
-    const bitmap = (bits: number[]) => {
-      const out = new Uint8Array(32);
-      for (const bit of bits) out[31 - (bit >> 3)]! |= 1 << (bit & 7);
-      return bytesToHex(out).replace(/^0x/, "");
-    };
-    expect(resolveSignerKeys(bitmap([0, 2]), registry)).toHaveLength(2);
-    expect(() => resolveSignerKeys(bitmap([0, 1]), registry)).toThrow(/names no live member/);
-    expect(() => resolveSignerKeys(bitmap([3]), registry)).toThrow(/names no live member/);
+  it("refuses a node bit on a hole or past the last slot", () => {
+    const registry = registryOf([1, null, 3]);
+    expect(keysOf(registry, 0, 2)).toHaveLength(2);
+    expect(() => keysOf(registry, 0, 1)).toThrow(/names no live node/);
+    expect(() => keysOf(registry, 3)).toThrow(/names no live node/);
   });
 
-  it("maps a provider bit into the provider table, with no node padding", () => {
-    // Three node slots, then provider slots 0 (reserved) and 1: five records.
-    const data = account([1, 2, 3], 5, [null, 9]);
-    expect(data.length).toBe(32 + 5 * 96);
-    const registry = decodeRegistryAccount(data);
-    expect(registry).toMatchObject({ nodeCount: 3, providerCount: 2 });
-    expect(registry.providers[1]).toBe(addressFromBytes(new Uint8Array(32).fill(9)));
-    const bitmap = (bits: number[]) => {
-      const out = new Uint8Array(32);
-      for (const bit of bits) out[31 - (bit >> 3)]! |= 1 << (bit & 7);
-      return bytesToHex(out).replace(/^0x/, "");
-    };
-    expect(resolveSignerKeys(bitmap([0, 65]), registry)).toHaveLength(2);
-    expect(registry.providerKeys[0]).toBeNull();
-    // Bit 3 is past the node table even though a provider record follows it; slot 0 is a hole.
-    expect(() => resolveSignerKeys(bitmap([3]), registry)).toThrow(/names no live member/);
-    expect(() => resolveSignerKeys(bitmap([64]), registry)).toThrow(/names no live member/);
-    expect(() => resolveSignerKeys(bitmap([66]), registry)).toThrow(/names no live member/);
-    expect(liveSlots(registry)).toEqual([0, 1, 2]);
+  it("reads the last of the 64 slots", () => {
+    const registry = registryOf(Array.from({ length: 64 }, (_, slot) => (slot % 9 === 4 ? null : slot + 1)));
+    const slots = liveSlots(registry);
+    expect(slots).not.toContain(4);
+    expect(slots.at(-1)).toBe(63);
+    expect(keysOf(registry, 0, 63)).toHaveLength(2);
   });
 
-  it("never draws a provider record, and refuses one in the live list", () => {
+  it("refuses a live slot past the table instead of skipping it", () => {
     const source = new Uint8Array(32).fill(9);
-    const ts = 1_705_257_421_000n;
-    const nodes = [0, 1, 3, 4, 7, 8, 9, 12, 20, 33, 40, 63];
-    const want = deriveSelectionBitmap(source, 4, 64, 3, 2, ts, nodes);
-    // A table that also holds provider records (index 64 and up) selects exactly the same committee:
-    // the records are live in the table, but the node slots are all that is drawn.
-    expect(deriveSelectionBitmap(source, 4, 101, 3, 2, ts, nodes)).toEqual(want);
-    // Handing the selection a provider record is a caller's mistake, not a quiet skip.
-    expect(() => mapRanksToSlots(new Uint8Array(32).fill(0xff), [0, 1, 64])).toThrow(/provider records/);
-    expect(() => deriveSelectionBitmap(source, 4, 66, 3, 2, ts, [...nodes, 65])).toThrow(/provider records/);
+    const live = [0, 1, 3, 4, 7, 8, 9, 12, 20, 33, 40, 63];
+    expect(() => mapRanksToSlots(new Uint8Array(8).fill(0xff), [0, 1, 64])).toThrow(/64 node slots/);
+    expect(() =>
+      deriveSelectionBitmap(source, 4, 64, 3, 2, 1_705_257_421_000n, [...live, 65]),
+    ).toThrow(/64 node slots/);
     expect(NODE_SLOTS).toBe(64);
-  });
-
-  it("liveSlots lists node slots only", () => {
-    const records = Array.from({ length: 67 }, (_, i) =>
-      i === 5 || i === 64 ? null : addressFromBytes(new Uint8Array(32).fill(i + 1)),
-    );
-    const slots = liveSlots({ nodes: records } as unknown as RegistryView);
-    expect(slots).not.toContain(5);
-    expect(slots[slots.length - 1]).toBe(63);
-    expect(Math.max(...slots)).toBeLessThan(NODE_SLOTS);
   });
 });

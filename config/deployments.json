@@ -4,7 +4,8 @@
     "gatewayUrl": "https://gateway.molpha.io/",
     "solanaProgramId": "MoLFzbM2hpKDGRmsbvB4vLdrNLHyZU8TkXQ1izbbtmB",
     "evmVerifier": "0xae75409cb23EB85023d23A7AE37B322e53B9d485",
-    "starknetSepolia": "0x0134f5bf69aac953b62b3589f87f771c723f310c3c367af7cf1c86b048b764b4"
+    "starknetSepolia": "0x0134f5bf69aac953b62b3589f87f771c723f310c3c367af7cf1c86b048b764b4",
+    "note": "The deployed program, gateway and verifiers speak the V1 attestation and the earlier account layouts, which this SDK does not: do not release a stable build until they are redeployed and idl/profiles/stable/molpha.json is replaced."
   },
   "dev": {
     "gatewayUrl": "https://dev-gateway.molpha.io/",

@@ -43,7 +43,10 @@ export interface GatewayAttestation {
   signature?: {
     signature?: string;
     commitment?: string;
+    /** 8-byte big-endian bitmap of the nodes that signed. */
     signersBitmap?: string;
+    /** Number of the provider key that signed, 0 when none did. */
+    providerKeyId?: number;
   };
 }
 
@@ -59,6 +62,7 @@ export interface GatewaySignedData {
   registryVersion?: number;
   signaturesRequired?: number;
   signersBitmap?: string;
+  providerKeyId?: number;
   s?: string;
   commitmentAddr?: string;
   fresh?: boolean;
@@ -97,6 +101,9 @@ export function flattenGatewayData(data: GatewaySignedData): GatewaySignedData {
       : {}),
     ...(signature?.signersBitmap !== undefined
       ? { signersBitmap: signature.signersBitmap }
+      : {}),
+    ...(signature?.providerKeyId !== undefined
+      ? { providerKeyId: signature.providerKeyId }
       : {}),
     ...(signature?.signature !== undefined ? { s: signature.signature } : {}),
     ...(signature?.commitment !== undefined
@@ -152,6 +159,7 @@ export function toResult(
     registryVersion: data.registryVersion,
     value: data.valuePacked,
     signersBitmap: data.signersBitmap,
+    providerKeyId: data.providerKeyId,
     s: data.s,
     commitmentAddr: data.commitmentAddr,
   };
@@ -159,6 +167,22 @@ export function toResult(
     if (field === undefined || field === "") {
       throw new GatewayError(`Gateway response is missing ${name}`);
     }
+  }
+  const nodeBitmap = normalizeHex(fields.signersBitmap!);
+  if (!/^[0-9a-f]{16}$/.test(nodeBitmap)) {
+    throw new GatewayError(
+      `Gateway response signersBitmap is not an 8-byte hex string: ${fields.signersBitmap}`,
+    );
+  }
+  const providerKeyId = fields.providerKeyId!;
+  if (
+    !Number.isInteger(providerKeyId) ||
+    providerKeyId < 0 ||
+    providerKeyId > 0xffff_ffff
+  ) {
+    throw new GatewayError(
+      `Gateway response providerKeyId is not a u32: ${String(providerKeyId)}`,
+    );
   }
   // A policy's fallback is an ordinary value under S (node-client docs/policy.md). The outcome is read from
   // the signed value, as readOutcome reads it, never from the gateway's label, which is not signed: a value
@@ -205,7 +229,8 @@ export function toResult(
       signaturesRequired: ctx.signaturesRequired,
     },
     signature: {
-      signersBitmap: fields.signersBitmap!,
+      nodeBitmap,
+      providerKeyId,
       s: fields.s!,
       commitmentAddr: fields.commitmentAddr!,
     },

@@ -1,6 +1,6 @@
 /**
  * `MolphaSolanaClient.submitAttestation`: coalition key from the registry records, no signer
- * accounts, and argument shape, with the registry read and the method namespace stubbed (no RPC).
+ * accounts, and argument shape, with the account reads and the method namespace stubbed (no RPC).
  */
 import { Program, Wallet, web3 } from "@anchor-lang/core";
 import { keccak_256 } from "@noble/hashes/sha3.js";
@@ -10,7 +10,7 @@ import type { Attestation } from "../src/core/types.js";
 import { estimateSubmitComputeUnits, MolphaSolanaClient } from "../src/solana/client.js";
 import { MOLPHA_PROGRAM_ADDRESS } from "../idl/index.js";
 import { FIXTURE_SIGNER_BITS, PUBKEYS, RUST_VECTORS } from "./fixtures/registry12.js";
-import { accountInfo, registryAccountBytes } from "./fixtures/registry-bytes.js";
+import { accountInfo, nodeBitmap, registryAccountBytes } from "./fixtures/registry-bytes.js";
 
 /** The 12-node message fixture (message.test.ts), with the 7-signer bitmap 4008. */
 const result: Attestation = {
@@ -22,7 +22,8 @@ const result: Attestation = {
     signaturesRequired: 5,
   },
   signature: {
-    signersBitmap: "00".repeat(30) + "0fa8",
+    nodeBitmap: "00".repeat(6) + "0fa8",
+    providerKeyId: 0,
     s: "7fa5af9ccdd0e0a57b3c6741738e212f4bb9b0449b7b5be3e1c0b0875ea718b8",
     commitmentAddr: "5e69c8b56f51dfc5cd98e9f79b4a3c8b6ef02943",
   },
@@ -31,14 +32,15 @@ const result: Attestation = {
 };
 
 /** The 12-node registry of the fixture, version 12; `hole` leaves that slot empty. */
-function registryAccount(buffer = 2, opts: { hole?: number; owner?: string } = {}) {
+function registryAccount(buffer = 2, opts: { hole?: number; owner?: string; minSignatures?: number } = {}) {
   const data = registryAccountBytes({
     version: 12,
     redundancyBuffer: buffer,
+    minSignatures: opts.minSignatures,
     nodes: Array.from({ length: 12 }, (_, i) =>
       i === opts.hole
         ? null
-        : { account: new Uint8Array(32).fill(0xc0 + i), x: PUBKEYS[i]!.x, y: PUBKEYS[i]!.y },
+        : { memberId: i + 1, x: PUBKEYS[i]!.x, y: PUBKEYS[i]!.y },
     ),
   });
   return accountInfo(data, opts.owner ?? MOLPHA_PROGRAM_ADDRESS);
@@ -56,16 +58,16 @@ function harness(opts: { registry?: web3.AccountInfo<Buffer> | null } = {}) {
     provider: { connection: { getAccountInfo: unknown } };
   };
 
-  // The program reads signer keys from the registry: nothing may fetch a Node account to submit.
+  // The program reads signer keys from the registry: nothing may fetch a Member account to submit.
   const fetchMultiple = vi.fn(async () => {
-    throw new Error("submit must not read Node accounts");
+    throw new Error("submit must not read Member accounts");
   });
   const registryFetch = vi.fn(async (address: web3.PublicKey) => {
     void address;
     return opts.registry === undefined ? registryAccount() : opts.registry;
   });
   program.provider.connection.getAccountInfo = registryFetch;
-  program.account = { node: { fetchMultiple, fetch: fetchMultiple } };
+  program.account = { member: { fetchMultiple, fetch: fetchMultiple } };
 
   const captured: { args?: any; remaining?: web3.AccountMeta[]; accounts?: any; pre?: unknown[] } = {};
   const rpc = vi.fn(async () => "sig");
@@ -108,6 +110,10 @@ describe("MolphaSolanaClient.submitAttestation", () => {
     expect(bytesToHex(Uint8Array.from(captured.args.attestation.payload.value))).toBe(
       result.payload.value,
     );
+    expect(captured.args.attestation.signature.nodeBitmap.toString()).toBe("4008");
+    expect(captured.args.attestation.signature.providerKeyId).toBe(0);
+    // No provider signed: the optional account is passed as Anchor's placeholder, not left out.
+    expect(captured.accounts.providerKey).toBeNull();
     expect(String(captured.accounts.submitter)).toBe(wallet.publicKey.toBase58());
     expect(String(captured.accounts.feed)).toBe(out.feed);
     expect(captured.pre).toHaveLength(1); // compute-unit limit
@@ -137,7 +143,7 @@ describe("MolphaSolanaClient.submitAttestation", () => {
 
   it("refuses a signer bit on a hole of the registry", async () => {
     const { client, rpc } = harness({ registry: registryAccount(2, { hole: 7 }) });
-    await expect(client.submitAttestation(result)).rejects.toThrow(/bit 7 names no live member/);
+    await expect(client.submitAttestation(result)).rejects.toThrow(/bit 7 names no live node/);
     expect(rpc).not.toHaveBeenCalled();
   });
 
@@ -155,6 +161,15 @@ describe("MolphaSolanaClient.submitAttestation", () => {
     info.data[0] = info.data[0]! ^ 0xff;
     const { client } = harness({ registry: info });
     await expect(client.submitAttestation(result)).rejects.toThrow(/is not a Registry account/);
+  });
+
+  it("refuses a quorum below the registry version's min_signatures", async () => {
+    const { client, rpc } = harness({ registry: registryAccount(2, { minSignatures: 6 }) });
+    await expect(client.submitAttestation(result)).rejects.toThrow(/SignaturesBelowMinSigners/);
+    const { client: atFloor, rpc: sent } = harness({ registry: registryAccount(2, { minSignatures: 5 }) });
+    await atFloor.submitAttestation(result);
+    expect(rpc).not.toHaveBeenCalled();
+    expect(sent).toHaveBeenCalledOnce();
   });
 
   it("mirrors the program's signer-count bounds before sending", async () => {
@@ -175,9 +190,9 @@ describe("MolphaSolanaClient.submitAttestation", () => {
     await expect(
       client.submitAttestation({
         ...result,
-        signature: { ...result.signature, signersBitmap: "00".repeat(29) + "010fa8" },
+        signature: { ...result.signature, nodeBitmap: nodeBitmap(3, 5, 7, 8, 9, 10, 16) },
       }),
-    ).rejects.toThrow(/InvalidNodeIndex/);
+    ).rejects.toThrow(/InvalidSignersBitmap.*bit 16/);
   });
 });
 
@@ -196,12 +211,12 @@ describe("compute budget", () => {
     const limit = budgetArg(captured.pre![0], "limit");
     expect(limit).toBe(estimateSubmitComputeUnits(7));
     expect(limit).toBeLessThan(250_000);
-    // Above what the program benchmark measures for the whole transaction at 8 signers (~119k).
-    expect(estimateSubmitComputeUnits(8)).toBeGreaterThan(119_000 * 1.15);
+    // Above what the program benchmark measures at 8 signers (~115k).
+    expect(estimateSubmitComputeUnits(8)).toBeGreaterThan(115_115 * 1.15);
   });
 
   it("covers the benchmark and stays inside the transaction maximum", () => {
-    for (const [signers, measured] of [[8, 119_178], [12, 157_382], [18, 210_020]] as const) {
+    for (const [signers, measured] of [[8, 115_115], [12, 149_617], [18, 201_316]] as const) {
       expect(estimateSubmitComputeUnits(signers)).toBeGreaterThan(measured * 1.15);
     }
     expect(estimateSubmitComputeUnits(200)).toBe(1_400_000);
@@ -269,7 +284,7 @@ describe("registry and signer-key caching", () => {
     // Drop one signer (bit 3 of 4008 = 0b111110101000): still a valid 6-signer set for quorum 5.
     const without = {
       ...result,
-      signature: { ...result.signature, signersBitmap: "00".repeat(30) + "0fa0" },
+      signature: { ...result.signature, nodeBitmap: nodeBitmap(5, 7, 8, 9, 10, 11) },
     };
     await client.submitAttestation(without);
     expect(registryFetch).toHaveBeenCalledTimes(1);

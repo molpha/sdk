@@ -107,7 +107,7 @@ export async function simulateSource(
   opts: SimulateOptions = {},
 ): Promise<SimulationResult> {
   // A source that does not parse is still sent: the gateway's 400 says why.
-  let sentId = "";
+  let sentId: string;
   try {
     sentId = deriveSourceIdHex(source as object);
   } catch {

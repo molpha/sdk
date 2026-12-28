@@ -18,7 +18,8 @@
     "signature": {
      "signature": "bd3518c3351294a04b95b3ff72107cba27c7ffd2d4b09e747106c75c11bc8df3",
      "commitment": "b89b11d74bc6440e7bb621844ded912ff1757085",
-     "signersBitmap": "0000000000000000000000000000000000000000000000000000000000000007"
+     "signersBitmap": "0000000000000007",
+     "providerKeyId": 0
     }
    },
    "value": "1.088",

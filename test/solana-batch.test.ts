@@ -16,8 +16,9 @@ import {
   SUBMIT_INSTRUCTION_DATA_BYTES,
 } from "../src/solana/client.js";
 import { MOLPHA_PROGRAM_ADDRESS } from "../idl/index.js";
+import { providerKeyPda } from "../src/solana/pdas.js";
 import { FIXTURE_SIGNER_BITS, PUBKEYS } from "./fixtures/registry12.js";
-import { accountInfo, registryAccountBytes } from "./fixtures/registry-bytes.js";
+import { accountInfo, nodeBitmap, registryAccountBytes } from "./fixtures/registry-bytes.js";
 const SIGNERS = FIXTURE_SIGNER_BITS.length;
 
 /** The 12-node message fixture (message.test.ts), 7 signers, at the given timestamp. */
@@ -32,7 +33,8 @@ function attestation(timestamp: number, over: Partial<Attestation["payload"]> = 
       ...over,
     },
     signature: {
-      signersBitmap: "00".repeat(30) + "0fa8",
+      nodeBitmap: "00".repeat(6) + "0fa8",
+      providerKeyId: 0,
       s: "7fa5af9ccdd0e0a57b3c6741738e212f4bb9b0449b7b5be3e1c0b0875ea718b8",
       commitmentAddr: "5e69c8b56f51dfc5cd98e9f79b4a3c8b6ef02943",
     },
@@ -57,7 +59,7 @@ function harness() {
     version: 12,
     redundancyBuffer: 2,
     nodes: Array.from({ length: 12 }, (_, i) => ({
-      account: new Uint8Array(32).fill(0xc0 + i),
+      memberId: i + 1,
       x: PUBKEYS[i]!.x,
       y: PUBKEYS[i]!.y,
     })),
@@ -87,6 +89,7 @@ function harness() {
             keys: [
               { pubkey: new web3.PublicKey(String(accounts.submitter)), isSigner: true, isWritable: true },
               { pubkey: new web3.PublicKey(String(accounts.registry)), isSigner: false, isWritable: false },
+              { pubkey: new web3.PublicKey(String(accounts.providerKey ?? client.programId)), isSigner: false, isWritable: false },
               { pubkey: new web3.PublicKey(String(accounts.feed)), isSigner: false, isWritable: true },
               { pubkey: new web3.PublicKey(String(accounts.protocolConfig)), isSigner: false, isWritable: false },
               { pubkey: new web3.PublicKey(String(accounts.systemProgram)), isSigner: false, isWritable: false },
@@ -105,12 +108,12 @@ function harness() {
 }
 
 const FIRST = 1_705_257_421_000;
-/** Seven signers. Signers take no accounts, so three fit in a transaction, as with any count. */
+/** Seven signers. Signers take no accounts, so four fit in a transaction, as with any count. */
 const batchOf = (n: number) => Array.from({ length: n }, (_, i) => attestation(FIRST + i * 250));
-/** Three signers (nodes 0, 1 and 2), the usual quorum: three fit. */
+/** Three signers (nodes 0, 1 and 2), the usual quorum. */
 const threeSigners = (timestamp: number): Attestation => ({
   ...attestation(timestamp, { signaturesRequired: 3 }),
-  signature: { ...attestation(timestamp).signature, signersBitmap: "00".repeat(31) + "07" },
+  signature: { ...attestation(timestamp).signature, nodeBitmap: nodeBitmap(0, 1, 2) },
 });
 const trio = (n: number) => Array.from({ length: n }, (_, i) => threeSigners(FIRST + i * 250));
 
@@ -180,7 +183,7 @@ describe("a batch that does not fit", () => {
   it("sends nothing and says how many do fit", async () => {
     const { client, sendAndConfirm } = harness();
     const fits = maxAttestationsPerTransaction(SIGNERS);
-    expect(fits).toBe(3);
+    expect(fits).toBe(4);
 
     const error = await client.submitAttestations(batchOf(fits + 1)).catch((e: unknown) => e);
 
@@ -200,32 +203,36 @@ describe("a batch that does not fit", () => {
 });
 
 describe("transaction size estimate", () => {
-  it("matches a real serialization", () => {
-    const keypair = web3.Keypair.generate();
-    for (const count of [1, 2, 3]) {
-      const tx = new web3.Transaction();
-      tx.feePayer = keypair.publicKey;
-      tx.recentBlockhash = "11111111111111111111111111111111";
-      tx.add(web3.ComputeBudgetProgram.setComputeUnitLimit({ units: 1 }));
-      // The program's accounts only: signers are read from the registry, not passed.
-      const [registry, feed, config, program] = [0, 1, 2, 3].map(() => web3.Keypair.generate().publicKey);
-      for (let i = 0; i < count; i++) {
-        tx.add(
-          new web3.TransactionInstruction({
-            programId: program!,
-            keys: [
-              { pubkey: keypair.publicKey, isSigner: true, isWritable: true },
-              { pubkey: registry!, isSigner: false, isWritable: false },
-              { pubkey: feed!, isSigner: false, isWritable: true },
-              { pubkey: config!, isSigner: false, isWritable: false },
-              { pubkey: web3.SystemProgram.programId, isSigner: false, isWritable: false },
-            ],
-            data: Buffer.alloc(SUBMIT_INSTRUCTION_DATA_BYTES),
-          }),
-        );
+  it("matches a real serialization, with and without a provider key", async () => {
+    // The instruction Anchor builds from the IDL: signers are read from the registry, not passed.
+    const wallet = new Wallet(web3.Keypair.generate());
+    const { program } = MolphaSolanaClient.create({
+      connection: new web3.Connection("http://127.0.0.1:8899"),
+      wallet,
+    }) as unknown as { program: Program };
+    const args = buildSubmitAttestationArgs(attestation(FIRST), {
+      x: new Uint8Array(32),
+      y: new Uint8Array(32),
+    });
+    for (const providerRound of [false, true]) {
+      const instruction = await program.methods
+        .submitAttestation!(args)
+        .accountsPartial({
+          submitter: wallet.publicKey,
+          providerKey: providerRound
+            ? providerKeyPda(3, MOLPHA_PROGRAM_ADDRESS)
+            : (null as unknown as string), // Anchor's "not passed"
+        })
+        .instruction();
+      for (const count of [1, 2, 3]) {
+        const tx = new web3.Transaction();
+        tx.feePayer = wallet.publicKey;
+        tx.recentBlockhash = "11111111111111111111111111111111";
+        tx.add(web3.ComputeBudgetProgram.setComputeUnitLimit({ units: 1 }));
+        for (let i = 0; i < count; i++) tx.add(instruction);
+        const real = tx.serialize({ requireAllSignatures: false, verifySignatures: false }).length;
+        expect(estimateSubmitTransactionSize(count, 3, { providerRound })).toBe(real);
       }
-      const real = tx.serialize({ requireAllSignatures: false, verifySignatures: false }).length;
-      expect(estimateSubmitTransactionSize(count, 3)).toBe(real);
     }
   });
 
@@ -240,10 +247,12 @@ describe("transaction size estimate", () => {
     expect(encoded.length).toBe(SUBMIT_INSTRUCTION_DATA_BYTES);
   });
 
-  it("fits three attestations whatever the signer count, since signers take no accounts", () => {
-    expect(maxAttestationsPerTransaction(3)).toBe(3);
-    expect(maxAttestationsPerTransaction(7)).toBe(3);
+  it("fits four attestations whatever the signer count, since signers take no accounts", () => {
+    expect(maxAttestationsPerTransaction(3)).toBe(4);
+    expect(maxAttestationsPerTransaction(7)).toBe(4);
+    // A priority fee or a provider key takes the room of the fourth.
     expect(maxAttestationsPerTransaction(3, { priorityFee: true })).toBe(3);
+    expect(maxAttestationsPerTransaction(3, { providerRound: true })).toBe(3);
     // `distinctSigners` no longer changes anything.
     expect(maxAttestationsPerTransaction(5, { distinctSigners: 12, priorityFee: true })).toBe(3);
     expect(estimateSubmitTransactionSize(3, 3)).toBe(estimateSubmitTransactionSize(3, 12));

@@ -65,7 +65,7 @@ export interface RequestSignedDataOptions {
    */
   source: ParsedSource | string | object;
   /**
-   * Requested quorum (u8, ≥ the protocol `min_signers`). Median tolerance mode
+   * Requested quorum (u8, ≥ the registry version's `minSignatures`). Median tolerance mode
    * (`source.aggregation`) additionally requires `>= 3`; lower values are rejected
    * before any request is made.
    */
@@ -102,12 +102,11 @@ export interface RequestSignedDataOptions {
   sourcePayment?: SourcePaymentOptions;
   /**
    * Ask for a round the source's provider also signs. The source must name the provider in its
-   * `provenance` block. The provider's bit in the attestation's signers then proves the provider signed
-   * exactly this attestation. It counts toward `signaturesRequired` like a node's (an attestation
-   * carries at most one provider bit), so a provider round is `signaturesRequired - 1` nodes plus the
-   * provider: the committee is drawn with that smaller quorum, which is also the number of source
-   * fetches (and paid-source authorizations) the round may perform. The signature proves the provider
-   * signed, not that the value is right, and a verifier cannot tell which provider the source names:
+   * `provenance` block. The attestation then names the provider key that signed it
+   * (`signature.providerKeyId`). The provider counts toward `signaturesRequired` like a node, so a
+   * provider round is `signaturesRequired - 1` nodes plus the provider: the committee is drawn with
+   * that smaller quorum, which also sets the number of source fetches (and paid-source
+   * authorizations) the round may perform. The signature proves the provider signed, not that the value is right, and a verifier cannot tell which provider the source names:
    * pin it with the chain's `verifyProvenance`. There is no committee-only fallback: while the
    * provider's signer is down the gateway answers 503 and no round runs. Provider rounds and
    * committee rounds of one feed cannot run in the same tick; the loser is retried.
@@ -464,7 +463,7 @@ export class MolphaGateway {
    * The round's `sourceId` is derived from `source`. The request carries no round timestamp:
    * the gateway stamps the round with its own clock floored to the round tick (`timestamp`, unix
    * milliseconds, a multiple of {@link ROUND_TICK_MS}), and the committee follows from it. The
-   * result carries the assigned timestamp and the signers' bitmap; the timestamp is taken as the
+   * result carries the assigned timestamp and the node bitmap; the timestamp is taken as the
    * gateway gave it. Requests for the same source, quorum and registry version inside one tick
    * share one round. One consumer gets one round per tick per source and quorum: a second request
    * in the tick is refused (HTTP 409) and retried one tick later. A retry is stamped anew, so it

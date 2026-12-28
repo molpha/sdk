@@ -1,195 +1,257 @@
 /**
- * Registry snapshot views and signer-key resolution.
+ * Registry snapshot and provider key views, and signer-key resolution.
  *
- * A snapshot is a table of slots. A node keeps its slot (the bit it signs with) for as long as it
- * is in the snapshot: removing a node leaves a hole (an all-zero record) instead of moving the
- * last member into it, and a later registration takes the lowest hole. Each record carries the
- * secp256k1 key its member signs with under this version, which is what `submit_attestation`
- * verifies against: the program takes no signer accounts.
+ * A snapshot is a table of node slots. A node keeps its slot (the bit it signs with) for as long as
+ * it is in the snapshot: removing a node leaves a hole (an all-zero record) instead of moving the
+ * last node into it, and a later registration takes the lowest hole. Each record carries the
+ * secp256k1 key its node signs with under this version. A provider signs with a key that has its
+ * own `ProviderKey` account, named by number in the attestation. Those two are what
+ * `submit_attestation` verifies against: the program takes no signer accounts.
  */
-import type { Address } from "@solana/kit";
 import { NODE_SLOTS, bitmapToIndices } from "../core/selection.js";
-import { addressFromBytes } from "./kit.js";
+import type { SchnorrSignature } from "../core/types.js";
 
-/** A member's secp256k1 signing key as the registry record stores it: affine, 32-byte big-endian. */
-export interface RegistryMemberKey {
+/** A signer's secp256k1 key as the program stores it: affine, 32-byte big-endian. */
+export interface SignerKey {
   x: Uint8Array;
   y: Uint8Array;
+}
+
+/** One live record of a registry snapshot: the node's member id and its signing key. */
+export interface RegistryNode extends SignerKey {
+  /** The node's permanent member id; its `Member` account is `memberPda(memberId)`. */
+  memberId: number;
 }
 
 /** On-chain `RegistryState` (Anchor camelCase): pointer to the current immutable snapshot. */
 export interface RegistryStateView {
   currentVersion: number;
-  nextVersion: number;
 }
 
-/**
- * Immutable, version-addressed `Registry` snapshot: two tables, as the account stores them.
- * `nodes` holds the `nodeCount` node slots (entry `i` is the `Node` account address for signer
- * bit `i`), `providers` the `providerCount` provider slots (entry `p` is the `Provider` PDA for
- * signer bit {@link NODE_SLOTS} + `p`; slot 0 is reserved). `null` is a hole (a removed member's
- * slot).
- */
+/** Immutable, version-addressed `Registry` snapshot. */
 export interface RegistryView {
   version: number;
-  /** Node slots, holes included; trailing holes are never stored. */
+  /** Node slots in use, holes included; every live node's slot is below it. */
   nodeCount: number;
-  /** Provider slots, holes included; trailing holes are never stored. */
-  providerCount: number;
-  /** Selection padding: `min(signaturesRequired + redundancyBuffer, live members)`. */
+  /** Selection padding: `min(nodeQuorum + redundancyBuffer, live nodes)`. */
   redundancyBuffer: number;
-  nodes: Array<Address | null>;
-  providers: Array<Address | null>;
+  /** The lowest `signaturesRequired` an attestation under this version may carry. */
+  minSignatures: number;
+  /** 32-byte registry root of this version, the value mirrors on other chains check. */
+  root: Uint8Array;
   /**
-   * Signing key of each node slot under this version (`null` for a hole). A key rotation publishes a
-   * new version, so this can differ from the `Node` account's current key.
+   * Entry `i` is the node that signs with bit `i`, `null` for a hole. A key rotation publishes a new
+   * version, so a record's key can differ from the `Member` account's current key.
    */
-  nodeKeys: Array<RegistryMemberKey | null>;
-  /** Signing key of each provider slot under this version (`null` for a hole). */
-  providerKeys: Array<RegistryMemberKey | null>;
+  nodes: Array<RegistryNode | null>;
   /** Unix seconds until which this superseded snapshot still verifies; `0n` while current. */
   graceActiveUntil: bigint;
-  /** Inclusive creation time (unix seconds): a version cannot verify a round dated before it existed. */
+  /** Unix seconds at which this version was created. */
   activeFrom: bigint;
 }
 
-/** Bytes before the member table: the Anchor discriminator and the header. */
-export const REGISTRY_HEADER_LEN = 32;
-/** One member record: node account, then the signing key's `x` and `y`. */
-export const REGISTRY_MEMBER_LEN = 96;
-
 /**
- * Node slots that hold a live member, ascending. Providers are in their own table and never part of
- * a selection.
+ * On-chain `ProviderKey`: one key of one provider, under a number that is never reused. The key signs
+ * for rounds dated in `[activeFrom, revokedAt)`, in unix seconds.
  */
+export interface ProviderKeyView extends SignerKey {
+  keyId: number;
+  /** The provider's member id, which `source.provenance.provider` names. 0 is the Molpha signer. */
+  memberId: number;
+  activeFrom: bigint;
+  /** `0n` while the key is not revoked. */
+  revokedAt: bigint;
+  /** Provider log sequence numbers of the entries that added and (0 if none) revoked the key. */
+  addedSeq: number;
+  revokedSeq: number;
+}
+
+/** Bytes before the node table: the Anchor discriminator and the header. */
+export const REGISTRY_HEADER_LEN = 64;
+/** One node record: member id (u32), then the signing key's `x` and `y`. */
+export const REGISTRY_NODE_LEN = 68;
+/** A `Registry` account always holds the full table; `node_count` says how many slots are in use. */
+export const REGISTRY_ACCOUNT_LEN =
+  REGISTRY_HEADER_LEN + NODE_SLOTS * REGISTRY_NODE_LEN;
+/** Size of a `ProviderKey` account. */
+export const PROVIDER_KEY_ACCOUNT_LEN = 105;
+
+/** Slots that hold a live node, ascending: what a committee is drawn over. */
 export function liveSlots(registry: Pick<RegistryView, "nodes">): number[] {
   const slots: number[] = [];
   registry.nodes.forEach((node, slot) => {
-    if (node !== null && slot < NODE_SLOTS) slots.push(slot);
+    if (node !== null) slots.push(slot);
   });
   return slots;
 }
 
+function accountView(data: Uint8Array, len: number, name: string): DataView {
+  if (data.length !== len) {
+    throw new Error(`${name} account is ${data.length} bytes, expected ${len}`);
+  }
+  return new DataView(data.buffer, data.byteOffset, data.byteLength);
+}
+
 /**
- * Decode a `Registry` account from its raw data: the header (`node_count` and `provider_count`, a
- * byte each at offsets 28 and 29), then the node records, then the provider records, 96 bytes each.
+ * Decode a `Registry` account from its raw data. A record is a hole when its key is all zero, not when
+ * its member id is 0.
  */
 export function decodeRegistryAccount(data: Uint8Array): RegistryView {
-  if (data.length < REGISTRY_HEADER_LEN) {
-    throw new Error(`registry account is ${data.length} bytes, too short`);
-  }
-  const view = new DataView(data.buffer, data.byteOffset, data.byteLength);
+  const view = accountView(data, REGISTRY_ACCOUNT_LEN, "registry");
   const nodeCount = data[28]!;
-  const providerCount = data[29]!;
-  if (nodeCount > NODE_SLOTS || providerCount > 256 - NODE_SLOTS) {
+  if (nodeCount > NODE_SLOTS) {
     throw new Error(
-      `registry claims ${nodeCount} node and ${providerCount} provider slots: past the 256-bit bitmap`,
+      `registry claims ${nodeCount} node slots, more than ${NODE_SLOTS}`,
     );
   }
-  const records = nodeCount + providerCount;
-  if (data.length < REGISTRY_HEADER_LEN + records * REGISTRY_MEMBER_LEN) {
-    throw new Error(
-      `registry claims ${records} slots but holds ${Math.floor((data.length - REGISTRY_HEADER_LEN) / REGISTRY_MEMBER_LEN)}`,
-    );
-  }
-  const account = (index: number): Address | null => {
-    const at = REGISTRY_HEADER_LEN + index * REGISTRY_MEMBER_LEN;
-    const bytes = data.subarray(at, at + 32);
-    return bytes.every((byte) => byte === 0)
-      ? null
-      : addressFromBytes(Uint8Array.from(bytes));
-  };
-  const key = (index: number): RegistryMemberKey | null => {
-    if (account(index) === null) return null;
-    const at = REGISTRY_HEADER_LEN + index * REGISTRY_MEMBER_LEN + 32;
+  const nodes = Array.from({ length: nodeCount }, (_, slot) => {
+    const at = REGISTRY_HEADER_LEN + slot * REGISTRY_NODE_LEN;
+    const x = data.slice(at + 4, at + 36);
+    if (x.every((byte) => byte === 0)) return null;
     return {
-      x: Uint8Array.from(data.subarray(at, at + 32)),
-      y: Uint8Array.from(data.subarray(at + 32, at + 64)),
+      memberId: view.getUint32(at, true),
+      x,
+      y: data.slice(at + 36, at + 68),
     };
-  };
-  const nodes = Array.from({ length: nodeCount }, (_, i) => account(i));
-  const providers = Array.from({ length: providerCount }, (_, p) =>
-    account(nodeCount + p),
-  );
-  const nodeKeys = Array.from({ length: nodeCount }, (_, i) => key(i));
-  const providerKeys = Array.from({ length: providerCount }, (_, p) =>
-    key(nodeCount + p),
-  );
+  });
   return {
     version: view.getUint32(24, true),
     nodeCount,
-    providerCount,
-    redundancyBuffer: data[30]!,
+    redundancyBuffer: data[29]!,
+    minSignatures: data[31]!,
+    root: data.slice(32, 64),
     nodes,
-    providers,
-    nodeKeys,
-    providerKeys,
     graceActiveUntil: view.getBigInt64(8, true),
     activeFrom: view.getBigInt64(16, true),
+  };
+}
+
+/** Decode a `ProviderKey` account from its raw data. */
+export function decodeProviderKeyAccount(data: Uint8Array): ProviderKeyView {
+  const view = accountView(data, PROVIDER_KEY_ACCOUNT_LEN, "provider key");
+  return {
+    keyId: view.getUint32(8, true),
+    memberId: view.getUint32(12, true),
+    x: data.slice(16, 48),
+    y: data.slice(48, 80),
+    activeFrom: view.getBigInt64(80, true),
+    revokedAt: view.getBigInt64(88, true),
+    addedSeq: view.getUint32(96, true),
+    revokedSeq: view.getUint32(100, true),
   };
 }
 
 // `bitmapToIndices` lives in `core` so browsers can import it without the Solana surface.
 export { bitmapToIndices };
 
-/**
- * The member account signing at `bit` in `registry`: node slot `bit` below {@link NODE_SLOTS},
- * else provider slot `bit - NODE_SLOTS`. `undefined` for a hole or a slot past its table.
- */
+/** The node that signs with bit `slot` of `registry`; `undefined` for a hole or a slot past the table. */
 export function registrySigner(
-  registry: RegistryView,
-  bit: number,
-): Address | undefined {
-  const member =
-    bit < NODE_SLOTS
-      ? bit < registry.nodeCount
-        ? registry.nodes[bit]
-        : undefined
-      : bit - NODE_SLOTS < registry.providerCount
-        ? registry.providers[bit - NODE_SLOTS]
-        : undefined;
-  return member ?? undefined;
+  registry: Pick<RegistryView, "nodeCount" | "nodes">,
+  slot: number,
+): RegistryNode | undefined {
+  return slot < registry.nodeCount
+    ? (registry.nodes[slot] ?? undefined)
+    : undefined;
 }
 
 /**
- * The signing key at `bit` in `registry`: node slot `bit` below {@link NODE_SLOTS}, else provider
- * slot `bit - NODE_SLOTS`. `undefined` for a hole or a slot past its table.
- */
-export function registrySignerKey(
-  registry: Pick<
-    RegistryView,
-    "nodeCount" | "providerCount" | "nodeKeys" | "providerKeys"
-  >,
-  bit: number,
-): RegistryMemberKey | undefined {
-  const key =
-    bit < NODE_SLOTS
-      ? bit < registry.nodeCount
-        ? registry.nodeKeys[bit]
-        : undefined
-      : bit - NODE_SLOTS < registry.providerCount
-        ? registry.providerKeys[bit - NODE_SLOTS]
-        : undefined;
-  return key ?? undefined;
-}
-
-/**
- * Signing keys of an attestation's signers, in ascending signers-bitmap bit order, read from the
- * snapshot the round was signed against ({@link registrySignerKey}). Their sum is the coalition key
- * `submit_attestation` checks. A bit past its table, or on a hole, names nobody and can never
- * verify, so it is rejected client-side.
+ * Keys of an attestation's signers: the nodes' in ascending slot order, from the snapshot the round
+ * was signed against, then the provider's. Their sum is the coalition key `submit_attestation`
+ * checks. `providerKey` is the record of key `signature.providerKeyId`, and is left out when that is
+ * 0. A bit on a hole or past the table names nobody and can never verify, so it is refused here.
  */
 export function resolveSignerKeys(
-  signersBitmapHex: string,
+  signature: Pick<SchnorrSignature, "nodeBitmap" | "providerKeyId">,
   registry: RegistryView,
-): RegistryMemberKey[] {
-  return bitmapToIndices(signersBitmapHex).map((bit) => {
-    const key = registrySignerKey(registry, bit);
-    if (key === undefined) {
-      throw new Error(
-        `InvalidNodeIndex: signer bit ${bit} names no live member of registry ${registry.version} (node_count ${registry.nodeCount}, provider_count ${registry.providerCount}, holes included)`,
+  providerKey?: ProviderKeyView | null,
+): SignerKey[] {
+  const provider = namedProviderKey(signature.providerKeyId, providerKey);
+  const keys: SignerKey[] = bitmapToIndices(signature.nodeBitmap).map((slot) => {
+    const node = registrySigner(registry, slot);
+    if (node === undefined) {
+      throw new AttestationError(
+        "InvalidSignersBitmap",
+        `node bit ${slot} names no live node of registry ${registry.version} (node_count ${registry.nodeCount}, holes included)`,
       );
     }
-    return key;
+    return node;
   });
+  if (provider) keys.push(provider);
+  return keys;
+}
+
+/** Why an attestation does not verify: the program's and the verifier crate's error names. */
+export type AttestationErrorCode =
+  | "InvalidAggregateSignature"
+  | "InvalidSignersBitmap"
+  | "InsufficientSigners"
+  | "InvalidRegistryVersion"
+  | "SignaturesBelowMinSigners"
+  | "RegistryRetired"
+  | "UnknownProviderKey"
+  | "UnexpectedProviderKey"
+  | "ProviderKeyNotActive"
+  | "ProviderKeyRevoked"
+  | "ProviderAbsent";
+
+/** Thrown when an attestation does not verify; `code` says which rule refused it. */
+export class AttestationError extends Error {
+  constructor(
+    readonly code: AttestationErrorCode,
+    detail: string,
+  ) {
+    super(`${code}: ${detail}`);
+    this.name = "AttestationError";
+  }
+}
+
+/**
+ * The provider key an attestation names, checked against the record passed for it: `undefined` when
+ * the attestation names none.
+ */
+export function namedProviderKey(
+  providerKeyId: number,
+  providerKey: ProviderKeyView | null | undefined,
+): ProviderKeyView | undefined {
+  if (providerKeyId === 0) {
+    if (providerKey) {
+      throw new AttestationError(
+        "UnexpectedProviderKey",
+        `provider key ${providerKey.keyId} was passed, but the attestation names none`,
+      );
+    }
+    return undefined;
+  }
+  if (!providerKey || providerKey.keyId !== providerKeyId) {
+    throw new AttestationError(
+      "UnknownProviderKey",
+      providerKey
+        ? `the attestation names provider key ${providerKeyId}, got the record of key ${providerKey.keyId}`
+        : `no record of provider key ${providerKeyId}`,
+    );
+  }
+  return providerKey;
+}
+
+/**
+ * Refuse a provider key for a round stamped `timestamp` (unix MILLISECONDS) outside the key's life:
+ * it signs from the second `activeFrom` up to, and not in, the second `revokedAt`.
+ */
+export function assertProviderKeyActive(
+  key: Pick<ProviderKeyView, "keyId" | "activeFrom" | "revokedAt">,
+  timestamp: number | bigint,
+): void {
+  const seconds = BigInt(timestamp) / 1000n;
+  if (seconds < key.activeFrom) {
+    throw new AttestationError(
+      "ProviderKeyNotActive",
+      `provider key ${key.keyId} is active from ${key.activeFrom}, the round is dated ${seconds}`,
+    );
+  }
+  if (key.revokedAt !== 0n && seconds >= key.revokedAt) {
+    throw new AttestationError(
+      "ProviderKeyRevoked",
+      `provider key ${key.keyId} was revoked at ${key.revokedAt}, the round is dated ${seconds}`,
+    );
+  }
 }

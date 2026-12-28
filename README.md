@@ -41,24 +41,24 @@ Verifier nodes
   └─ sign the canonical result if valid
 
 Solana / EVM / Starknet verifiers
-  └─ verify quorum, registry version, signer bitmap, timestamp, and aggregate signature
+  └─ verify quorum, registry version, node bitmap, provider key, timestamp, and aggregate signature
   └─ finalize or expose the verified value
 ```
 
 The gateway is a coordination layer, not a trusted oracle. A result is trusted only if it carries a valid threshold signature from the selected verifier nodes for the current registry version.
 
-Molpha uses Solana as the canonical protocol chain for subscriptions, registry snapshots, node accounts, and feed state. EVM and Starknet verifier contracts are stateless verification surfaces: they verify signed Molpha attestations without managing subscriptions or source configuration locally.
+Molpha uses Solana as the canonical protocol chain for subscriptions, registry snapshots, member and provider key accounts, and feed state. EVM and Starknet verifier contracts are stateless verification surfaces: they verify signed Molpha attestations without managing subscriptions or source configuration locally.
 
 Every signed attestation commits to the same message across chains:
 
 ```text
 message = keccak256(
-  keccak256("MOLPHA_MESSAGE_V1") || value || sourceId || u32be(registryVersion) ||
-  u8(signaturesRequired) || u64be(timestamp) || signersBitmap
+  keccak256("MOLPHA_MESSAGE_V2") || value || sourceId || u32be(registryVersion) ||
+  u8(signaturesRequired) || u64be(timestamp) || u64be(nodeBitmap) || u32be(providerKeyId)
 )
 ```
 
-The preimage is 141 bytes (32 + 32 + 32 + 4 + 1 + 8 + 32).
+The preimage is 121 bytes (32 + 32 + 32 + 4 + 1 + 8 + 8 + 4). Bit `i` of `nodeBitmap` is node slot `i` of the registry version (at most 64 slots), and `providerKeyId` numbers the provider key that co-signed, 0 for none.
 
 `attestationMessageHash` / `attestationMessageHashFromAttestation` recompute it client-side.
 
@@ -206,7 +206,7 @@ nobody can pick a committee by picking a time.
 - One consumer gets one round per tick per feed, so at most 10 per second. A second request by the
   same consumer for the same source and quorum inside the tick is refused with HTTP 409; the SDK
   retries it after one tick.
-- The message the nodes sign is `keccak256(MOLPHA_MESSAGE_V1 || value || sourceId || u32be(registryVersion) || u8(quorum) || u64be(timestamp) || signersBitmap)`.
+- The message the nodes sign is `keccak256(keccak256("MOLPHA_MESSAGE_V2") || value || sourceId || u32be(registryVersion) || u8(quorum) || u64be(timestamp) || u64be(nodeBitmap) || u32be(providerKeyId))`.
 - Chain clocks, epochs and `maxAge`/staleness are in **seconds**: compare with
   `timestampSeconds(payload.timestamp)` (floored `ts / 1000`). `timestampAgeSeconds(ts, nowSeconds)` saturates at 0.
 - The SDK returns `payload.timestamp` exactly as the gateway gave it. Nodes enforce the grid when
@@ -364,7 +364,7 @@ const result = await sdk.gateway.requestSignedData({
 
 The gateway round uses the current on-chain registry version. Selected verifier nodes independently fetch/recompute the result and sign only if the observed value matches the canonical result.
 
-The returned `Attestation` matches the cross-VM struct (`payload` + `signature`), plus gateway-only `value` (the signed word rendered by the source's output type), `fresh` and, for a `keccak256` output, `valuePreimage`. `payload` carries `sourceId`, the signed 32-byte `value`, `timestamp`, `registryVersion`, and `signaturesRequired`; `signature` carries the aggregate Schnorr material and `signersBitmap`. `signaturesRequired` must be at least the protocol's `min_signers` (currently 3) or the chain rejects the submit.
+The returned `Attestation` matches the cross-VM struct (`payload` + `signature`), plus gateway-only `value` (the signed word rendered by the source's output type), `fresh` and, for a `keccak256` output, `valuePreimage`. `payload` carries `sourceId`, the signed 32-byte `value`, `timestamp`, `registryVersion`, and `signaturesRequired`; `signature` carries the aggregate Schnorr material, `nodeBitmap` (8 bytes, big-endian hex; the gateway's JSON calls it `signersBitmap`) and `providerKeyId` (0 when no provider signed). `signaturesRequired` must be at least the registry version's `min_signatures` or the chain rejects the submit.
 
 A gateway response is a coordination result, not proof of settlement or of on-chain verification. Consumers still decide freshness, source, quorum and replay policy.
 
@@ -388,7 +388,7 @@ sim.policy?.outcome; // "inconclusive" when one venue is not enough; sim.value i
 const { signature, feed } = await sdk.solana.submitAttestation(result);
 ```
 
-`submit_attestation` takes `{ attestation: { payload, signature }, rawValue, coalitionKey }` and the `Registry` snapshot the round was signed against, and no signer accounts: each record of the snapshot holds the key its member (a node, or a provider at bit `64 + p`) signs with under that version, and the program reads the signers' keys from there. The SDK builds all of it: it reads the snapshot once per version, sums the signers' record keys into the affine **coalition key** (`computeCoalitionKey`), and checks the program's signer-count bounds before sending. The coalition key is unsigned instruction data that the program checks projectively against its own sum, so a wrong key only fails the transaction. Pass `{ coalitionKey }` when you already hold it.
+`submit_attestation` takes `{ attestation: { payload, signature }, rawValue, coalitionKey }` and the `Registry` snapshot the round was signed against, and no node accounts: each record of the snapshot holds the key its node signs with under that version, and the program reads the signers' keys from there. When a provider co-signed (`providerKeyId` is not 0), the instruction also takes that key's `ProviderKey` account. The SDK builds all of it: it reads the snapshot and the provider key, sums the signers' keys into the affine **coalition key** (`computeCoalitionKey`), and checks the program's signer-count bounds and the provider key's validity at the round's time before sending. The coalition key is unsigned instruction data that the program checks projectively against its own sum, so a wrong key only fails the transaction. Pass `{ coalitionKey }` when you already hold it.
 
 A source with a `keccak256` output signs the digest of a longer byte string. The gateway returns those bytes as `result.valuePreimage`, and `submitAttestation` passes them as `rawValue` when they are at most 256 bytes, verifying the digest before sending (the program then stores the preimage's hash and marks the feed `Hash`). To pass a preimage yourself:
 
@@ -396,9 +396,9 @@ A source with a `keccak256` output signs the digest of a longer byte string. The
 const { signature, feed } = await sdk.solana.submitAttestation(result, { rawValue });
 ```
 
-**Compute budget and fees.** The transaction requests `estimateSubmitComputeUnits(signers)` compute units (about `43k + 9.2k` per signer, plus 15% and 10k of margin: roughly 140k at 8 signers), not the 1.4M maximum the old default asked for, which mattered once a priority fee is priced per requested unit. Pass `{ computeUnitLimit }` to override it. No priority fee is attached unless you ask: `{ priorityFeeMicroLamports: 2_000 }` sets a price in micro-lamports per unit, and `{ priorityFeeMicroLamports: "auto" }` uses the 75th percentile of the fees recently paid by writers of that feed (capped at 1 lamport per unit; an unreadable fee market means no fee). Use one of them when submits are dropped under load.
+**Compute budget and fees.** The transaction requests `estimateSubmitComputeUnits(signers)` compute units (about `43k + 9.2k` per signer, plus 15% and 10k of margin: roughly 144k at 8 signers), not the 1.4M maximum the old default asked for, which mattered once a priority fee is priced per requested unit. Pass `{ computeUnitLimit }` to override it. No priority fee is attached unless you ask: `{ priorityFeeMicroLamports: 2_000 }` sets a price in micro-lamports per unit, and `{ priorityFeeMicroLamports: "auto" }` uses the 75th percentile of the fees recently paid by writers of that feed (capped at 1 lamport per unit; an unreadable fee market means no fee). Use one of them when submits are dropped under load.
 
-**Many feeds.** The client caches what feeds sharing a registry version have in common: the registry read (30 s), each signer `Node` key (never changes) and the coalition key of each signer set, and concurrent submits share one read. Submitting a fleet of feeds therefore costs one registry read and one `Node` read per distinct signer, not per submit. A stale or duplicate round is refused by the program in about 17-20k compute units, before it verifies the signature.
+**Many feeds.** The client caches what feeds sharing a registry version have in common: the registry read and the provider key reads (30 s each) and the coalition key of each signer set, and concurrent submits share one read. Submitting a fleet of feeds therefore costs one registry read and one read per distinct provider key, not per submit. A stale or duplicate round is refused by the program in about 17-20k compute units, before it verifies the signature.
 
 Then read the feed this wallet wrote for that source and quorum:
 
@@ -407,6 +407,21 @@ const feedState = await sdk.solana.readFeed(result.payload.sourceId, signaturesR
 ```
 
 `FeedAccount.value` is the 32 signed bytes (`valueKind.value`) or their keccak preimage hash (`valueKind.hash`); `submitter` is the wallet that created the feed.
+
+**Verifying without a transaction.** `verifyAttestation` applies the on-chain rules locally, in the program's terms, over fresh reads of the registry snapshot and the provider key. It throws an `AttestationError` whose `code` names the rule that failed, and resolves otherwise:
+
+```ts
+import { AttestationError } from "@molpha/sdk";
+
+try {
+  await sdk.solana.verifyAttestation(result);
+} catch (err) {
+  if (err instanceof AttestationError) console.log(err.code); // e.g. "InvalidAggregateSignature"
+  else throw err; // the read failed: nothing is known about the attestation
+}
+```
+
+It does not judge freshness, source or replay. The functions `verifyAttestation(attestation, registry, providerKey?)` and `verifyProvenance(attestation, registry, providerKey, providerId)` do the same over accounts you decoded yourself (`decodeRegistryAccount`, `decodeProviderKeyAccount`).
 
 The subscription read does not expose usage: the program stores no `used_rounds` / `prepaid_usdc` / `price`, and round quota is counted by the gateway's off-chain outbox. `SubscriptionInfo` carries only `owner`, `planType`, `validUntil`, `maxRounds`, `delegateCount`, `maxDelegates`, `maxSigners`.
 
@@ -467,10 +482,10 @@ transaction costs one fee.
 - The transaction is atomic. If a newer attestation of the feed has already landed, every
   instruction is stale and none applies, so batch what is due together and send batches of one feed
   in order.
-- A transaction holds 1232 bytes, which is about three attestations with three signers, two with
-  four or five. `maxAttestationsPerTransaction(signerCount, { distinctSigners })` estimates it, and a
-  batch that does not fit throws `BatchTooLargeError` before sending, with `fits` saying how many
-  go: submit those and the rest apart. A priority-fee instruction costs bytes too.
+- A transaction holds 1232 bytes: four attestations, whatever the signer count, or three with a
+  priority fee or a provider key. `maxAttestationsPerTransaction(signerCount, { priorityFee, providerRound })`
+  estimates it, and a batch that does not fit throws `BatchTooLargeError` before sending, with `fits`
+  saying how many go: submit those and the rest apart.
 - `rawValue` is not supported in a batch; use `submitAttestation` for values longer than 32 bytes.
 - An attestation waits for the others in its batch, so a batch of `n` made at an interval of `t`
   delays the oldest by `(n - 1) * t`.
@@ -534,7 +549,7 @@ With `defineSource` the policy is the `aggregation` field (`{ maxDeviationBps, m
 - `aggregation` is part of the `sourceId`; `null` (or omitted) is exact mode.
 - Only `rule: "median"` is supported, `maxAgeMs` must be positive, and the source's `output` must be `int256`: its `decimals` is the scale of the signed value, so there is no separate numeric block.
 - Tolerance needs `signaturesRequired >= 3` (`assertToleranceQuorum`).
-- The signed value is a signed `int256` (two's-complement `bytes32`). For tolerance results `Attestation.value` is rendered from the signed `payload.value` at the output's `decimals`, and `signature.signersBitmap` / signature fields must come from the response, since the nodes choose the final signing set after the observation exchange.
+- The signed value is a signed `int256` (two's-complement `bytes32`). For tolerance results `Attestation.value` is rendered from the signed `payload.value` at the output's `decimals`, and `signature.nodeBitmap` / signature fields must come from the response, since the nodes choose the final signing set after the observation exchange.
 - Each node's observation is the final result of its transform, so the median is taken after any arithmetic, and a false assertion drops that node's observation.
 
 Helpers for the signed value (mirror the node's `eval` package):
@@ -573,7 +588,7 @@ const result = await sdk.gateway.requestSignedData({
 });
 ```
 
-`MolphaSDK` wires `verifyNodeKeys` to `solana.verifyNodeKeysForPrivateApi`, which authenticates gateway node encryption keys against the on-chain `Node` accounts of the round's registry snapshot (`registry.nodes[index]`) before secrets are encrypted.
+`MolphaSDK` wires `verifyNodeKeys` to `solana.verifyNodeKeysForPrivateApi`, which authenticates gateway node encryption keys against the round's registry snapshot (`registry.nodes[index]`) and the on-chain `Member` accounts it names before secrets are encrypted.
 
 Secrets are encrypted into per-node envelopes. The gateway coordinates the round but should not receive plaintext API credentials. Secrets are encrypted for every node of the registry (the committee is unknown until the gateway stamps the round), and the gateway forwards only the selected nodes' envelopes. `verifyNodeKeys` therefore authenticates all of them. The encrypted plaintext is the canonical source with secrets substituted; a node accepts it only if it equals the public source everywhere except at the placeholders, so a secret can authenticate a read but cannot change what is read.
 
@@ -649,9 +664,9 @@ included.
 ## Provider-signed rounds
 
 A source may name its data provider in a top-level `provenance` block. With
-`requireProvider: true` the round is also signed by that provider's own signer, and its bit
-(`64 + slot`) in the attestation's signers proves the provider signed exactly this attestation. It
-proves who signed, not that the value is right.
+`requireProvider: true` the round is also signed by that provider's own signer, and the
+attestation names the key it signed with (`signature.providerKeyId`), which proves the holder of that
+key signed exactly this attestation. It proves who signed, not that the value is right.
 
 ```ts
 const source = defineSource({ v: "1", provenance: { provider: "1" }, /* inputs, transform, ... */ });
@@ -662,14 +677,21 @@ const result = await sdk.gateway.requestSignedData({ source, signaturesRequired:
   `signaturesRequired - 1` nodes plus the provider (`nodeQuorum`), and `signaturesRequired` must be
   at least 2. The committee, the paid-source authorizations and `eligibleSetSize(..., true)` use
   that node quorum.
-- An attestation carries at most one provider bit; every verifier rejects two.
+- A provider key is an account of its own (`ProviderKey`), outside the registry snapshot, valid for
+  rounds in the seconds from `active_from` up to, and not including, `revoked_at` (0: no end).
+  Rotating a provider's key gives it a new number.
 - There is no committee-only fallback: while the provider's signer is down, or when it refuses the
   round, the gateway answers 503 and the round is lost. `requireProvider` on a source without
   provenance, or for a provider that is not an active signer, is a 400.
 - A provider round and a committee round of one feed cannot run in the same tick: the second is a
   409 and is retried after the next tick.
-- A verifier cannot tell which provider a source names, so any registered provider's bit counts on
-  any source. A consumer that needs one provider pins it with the chain's `verifyProvenance`.
+- A verifier cannot tell which provider a source names, so any valid provider key counts on
+  any source. A consumer that needs one provider pins it with the chain's `verifyProvenance`, which
+  compares the key's member id with the provider's.
+
+```ts
+await sdk.solana.verifyProvenance(result, 1); // throws AttestationError ProviderAbsent unless provider 1 signed
+```
 
 ## EVM verification
 
@@ -728,7 +750,8 @@ attestation:
   signature: {
     signature: `0x${string}`,      // bytes32 (Attestation.signature.s)
     commitment: `0x${string}`,     // address (Attestation.signature.commitmentAddr)
-    signersBitmap: bigint,         // uint256
+    nodeBitmap: bigint,            // uint64
+    providerKeyId: number,         // uint32
   },
 }
 maxAge: bigint                     // uint64
@@ -782,7 +805,7 @@ const { success, code, reason } = parseEvmVerifyResult(await verifier.verify(att
 
 ### Raw `eth_call`
 
-`encodeEvmVerifyCalldata` produces the full calldata (selector `0x67e2907b` plus nine static
+`encodeEvmVerifyCalldata` produces the full calldata (selector `0x4b0c99d6` plus ten static
 words), and `parseEvmVerifyResult` also accepts the raw 64-byte return data:
 
 ```ts
@@ -797,7 +820,7 @@ const { success, code, reason } = parseEvmVerifyResult(returnData);
 `verify` never reverts; a rejection is a result code from the shared `VERIFY_CODES` table (see
 [the Starknet section](#call-verify-and-read-the-result) for the full list). The EVM verifier
 returns `MALFORMED` for a zero `signaturesRequired`, a zero or out-of-range signature scalar, a
-zero commitment, or fewer set bitmap bits than `signaturesRequired`. `parseEvmVerifyResult`
+zero commitment, or fewer signers (node bits, plus one for a provider key) than `signaturesRequired`. `parseEvmVerifyResult`
 throws when `success` and `code` disagree, which means the call did not reach a Molpha verifier
 of this interface.
 
@@ -814,8 +837,8 @@ Lower-level helpers are also exported for manual integrations:
 ```ts
 import {
   toFixedHex,
-  signersBitmapToUint256,
-  signersBitmapToDecimal,
+  nodeBitmapToUint64,
+  nodeBitmapToDecimal,
 } from "@molpha/sdk";
 ```
 
@@ -880,7 +903,8 @@ attestation:
   signature: {
     signature: u256,
     commitment: felt252, // 20-byte address as felt
-    signers_bitmap: u256,
+    node_bitmap: u64,
+    provider_key_id: u32,
   },
 }
 ```
@@ -941,7 +965,7 @@ Lower-level helpers are also exported:
 ```ts
 import {
   commitmentAddressToStarknetFelt,
-  signersBitmapToStarknetUint256,
+  nodeBitmapToStarknetUint64,
   verifyCodeName,
 } from "@molpha/sdk";
 ```
@@ -953,10 +977,11 @@ A Molpha attestation is valid only if the verifier can confirm:
 - the update targets the expected `sourceId`;
 - the result was signed against a specific `registryVersion` (an immutable node-set snapshot);
 - the quorum satisfies `signaturesRequired`;
-- every set bit names a live member of that registry version (verifiers do not check committee selection: any quorum of live members verifies), with at most one provider bit;
+- every set bit names a live node of that registry version (verifiers do not check committee selection: any quorum of live nodes verifies);
+- the provider key, when the attestation names one, exists and was valid at the round's time;
 - the aggregate Schnorr signature over `attestationMessageHash(...)` is valid;
 - the timestamp is within the accepted freshness bounds;
-- on Solana, the supplied coalition key matches the sum of the signers' keys as the registry snapshot records them.
+- on Solana, the supplied coalition key matches the sum of the signers' keys as the registry snapshot and the provider key account record them.
 
 A valid signature does not replace consumer policy: freshness, source, quorum and replay checks remain the consumer's responsibility.
 
@@ -1011,9 +1036,9 @@ import { MOLPHA_IDL, MOLPHA_PROGRAM_ADDRESS } from "@molpha/sdk";
 
 Override `idl` and `programId` when targeting another deployment.
 
-The `dev` profile's IDL is `anchor idl build -p molpha` output for `molpha-solana-program` `333b5c9` ("registry update (#67)"): provider signers, stable registry slots and signing keys held in the registry records.
+The `dev` profile's IDL is `anchor idl build -p molpha` output for `molpha-solana-program` `740b398`: V2 attestations, fixed-size registry snapshots, and provider keys in their own accounts.
 
-The `stable` profile's IDL is the IDL stored on-chain for the main-release program `MoLFzbM2hpKDGRmsbvB4vLdrNLHyZU8TkXQ1izbbtmB` (devnet). It is the same program build as `dev`; only the program address differs.
+The `stable` profile's IDL is the IDL stored on-chain for the main-release program `MoLFzbM2hpKDGRmsbvB4vLdrNLHyZU8TkXQ1izbbtmB` (devnet). That program predates the `dev` one: it takes the V1 attestation and has other account layouts, which this SDK does not speak. A `stable` build cannot submit, read or verify until the program is redeployed and this IDL replaced, and the test suite fails under `MOLPHA_SDK_PROFILE=stable` until then.
 
 Keep the vendored IDL aligned with the deployed program. Mismatched IDL/program versions can produce invalid account derivations, decoding errors, or failed instruction simulation.
 

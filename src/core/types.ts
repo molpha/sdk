@@ -8,7 +8,7 @@
 
 /** A registered oracle node as returned by the gateway. */
 export interface Node {
-  /** Position in the registry snapshot; maps to signers-bitmap bit `index`. */
+  /** Position in the registry snapshot; bit `index` of a round's node bitmap. */
   index: number;
   peerId: string;
   address: string;
@@ -66,13 +66,13 @@ export interface RegistrySelectionConfig {
   redundancyBuffer: number;
   /**
    * `Registry.node_count` of the snapshot: its node slot count, holes included (a removed node
-   * leaves a hole and every other node keeps its slot). Provider slots are counted apart and never
-   * included. Optional for standalone callers; when absent the gateway node-list length is used.
+   * leaves a hole and every other node keeps its slot). Optional for standalone callers; when absent
+   * the gateway node-list length is used.
    */
   nodeCount?: number;
   /**
-   * Slots of the snapshot that hold a live member, ascending. The committee is drawn over these
-   * and `min(signaturesRequired + redundancyBuffer, liveSlots.length)` is its size. Absent means
+   * Slots of the snapshot that hold a live node, ascending. The committee is drawn over these
+   * and `min(nodeQuorum + redundancyBuffer, liveSlots.length)` is its size. Absent means
    * no holes are known: every slot below `nodeCount` is live.
    */
   liveSlots?: number[];
@@ -85,10 +85,15 @@ export interface RegistrySelectionConfig {
 export interface SchnorrSignature {
   /** 32-byte scalar, hex. */
   s: string;
-  /** 20-bytecommitment address, hex. */
+  /** 20-byte commitment address, hex. */
   commitmentAddr: string;
-  /** 32-byte big-endian signers bitmap, hex. */
-  signersBitmap: string;
+  /** 8-byte big-endian bitmap of the nodes that signed, hex: bit `i` is node slot `i` of the registry version. */
+  nodeBitmap: string;
+  /**
+   * Number of the provider key that also signed, 0 when no provider did. It names a `ProviderKey`
+   * account, not the provider: a provider can hold two keys, and its member id is on the account.
+   */
+  providerKeyId: number;
 }
 
 /** Signed oracle attestation payload (cross-VM `AttestationPayload`). */

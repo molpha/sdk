@@ -16,11 +16,8 @@ import {
 import type { Attestation } from "../src/core/types.js";
 
 /**
- * Shared fixture (unix-millisecond timestamp): Rust `tests/fixtures/mod.rs`, Go
- * `internal/round/message_test.go`, the gateway's `ticket_test.go`, and EVM
- * `MessageFormatSpec.t.sol::test_constructMessage_matchesRustAndSdkSharedVector`.
- * Hashes below were recomputed independently with the stdlib keccak256 in
- * `molpha-verifier/scripts/gen_fixture.py`.
+ * The golden round of the verifier crate (`molpha-verifier/tests/fixtures/mod.rs`, unix-millisecond
+ * timestamp). Its digest comes from `molpha-verifier/scripts/gen_fixture.py`.
  */
 const VECTOR = {
   sourceId: "41b87cd1b00231a5caebdfbc3e352d92bb0ec116335cc3544278a4bac95071a7",
@@ -28,13 +25,19 @@ const VECTOR = {
   signaturesRequired: 5,
   value: "12cd90a4cd4351a26f2bd02583d791ae1b1a3285853a3315e718db8d7b85a62d",
   timestamp: 1_705_257_421_000, // unix milliseconds
-  /** uint256(4008) — bits 3, 5, 7, 8, 9, 10, 11. */
-  signersBitmap: "00".repeat(30) + "0fa8",
+  /** 4008 — node slots 3, 5, 7, 8, 9, 10, 11. */
+  nodeBitmap: "0000000000000fa8",
+  providerKeyId: 0,
 };
-const EXPECTED = "e1bedfeec7c869576b3a5048215e2be458a02f73ad3736d34d091c363b9dd54f";
+const EXPECTED = "1913baf4a050d0cfeabccaaef762f61aefb09436dc87d5f42fd136481c6c2cf6";
 
-/** Digests the EVM verifier (`molpha-core-contracts`) pins for other inputs. */
-const EVM_VECTORS = [
+/**
+ * Digests of other inputs, from Foundry independently of this SDK: `cast keccak` over
+ * `cast abi-encode --packed "f(bytes32,bytes32,bytes32,uint32,uint8,uint64,uint64,uint32)"`, which gives
+ * the golden vector above for its fields. The inputs are those of the EVM verifier's fixtures
+ * (`molpha-core-contracts`); no contract has verified these digests.
+ */
+const PACKED_VECTORS = [
   {
     name: "MessageFormatSpec.t.sol",
     fields: {
@@ -43,9 +46,10 @@ const EVM_VECTORS = [
       signaturesRequired: 3,
       value: "00".repeat(28) + "deadbeef",
       timestamp: 1_699_965_440_000,
-      signersBitmap: "00".repeat(31) + "83",
+      nodeBitmap: "0000000000000083",
+      providerKeyId: 0,
     },
-    expected: "d4b03dd5a71d9afbac41567f7409f2723943191b30243332b56143320d749838",
+    expected: "19891363127fa1b0e93099dac9a5a115801d86e16e9464da499d3d39272dfc2a",
   },
   {
     name: "fixtures/fixture.json",
@@ -55,9 +59,10 @@ const EVM_VECTORS = [
       signaturesRequired: 5,
       value: "c6d8f1c0fdb8997313cbc4bc43b46af78589ba4bb9036707097db8b33879d6c6",
       timestamp: 1_700_034_927_000,
-      signersBitmap: "00".repeat(30) + "07f0",
+      nodeBitmap: "00000000000007f0",
+      providerKeyId: 0,
     },
-    expected: "58489d3ded5f129c6fca09a174ff0dcf35c58f70c560e2d5ce538ef10c3bbb3e",
+    expected: "0ccba477a7f8fa4b7559f92c8948ad76061813ae55bc42fdfeafdf226e2d4a57",
   },
   {
     name: "fixtures/attestation.json kindB-tuple",
@@ -67,31 +72,37 @@ const EVM_VECTORS = [
       signaturesRequired: 5,
       value: "47869257dae795e85b30cb6a0ac7f82fe977ec5ced28d96a70f3fe2cb514ff1a",
       timestamp: 1_700_000_000_000,
-      signersBitmap: "00".repeat(30) + "0153",
+      nodeBitmap: "0000000000000153",
+      providerKeyId: 0,
     },
-    expected: "73e42f102997909d3a191cfbf210efba1564f263847b527fe8472784ff070965",
+    expected: "e3df4c770d6a39fa86f13d5d550461390f598e92002c5bb4e341097805f22776",
+  },
+  {
+    name: "the golden vector signed by provider key 7",
+    fields: { ...VECTOR, providerKeyId: 7 },
+    expected: "a18ab92bb87a9d5dbe9ff637a0fce88c694066c7a9523e84b9ec2837cf118066",
   },
 ];
 
 describe("MESSAGE_PREFIX", () => {
-  it('is keccak256("MOLPHA_MESSAGE_V1")', () => {
-    expect(MESSAGE_PREFIX).toEqual(keccak_256(utf8("MOLPHA_MESSAGE_V1")));
+  it('is keccak256("MOLPHA_MESSAGE_V2")', () => {
+    expect(MESSAGE_PREFIX).toEqual(keccak_256(utf8("MOLPHA_MESSAGE_V2")));
     expect(bytesToHex(MESSAGE_PREFIX)).toBe(
-      "a75523a2ab7b718d9cffd2fa97ed069fc12184eabee7d507854d0922f70e7fe7",
+      "213152507e897725c92623f6dce814e81ee7cdbd3a460c68d687de9936c3ab19",
     );
   });
 });
 
 describe("attestationMessageHash", () => {
-  it("matches the immutable Rust and Go golden vector", () => {
+  it("matches the verifier crate's golden vector", () => {
     expect(bytesToHex(attestationMessageHash(VECTOR))).toBe(EXPECTED);
   });
 
-  it.each(EVM_VECTORS)("matches the EVM verifier's pinned digest ($name)", ({ fields, expected }) => {
+  it.each(PACKED_VECTORS)("matches the packed ABI encoding ($name)", ({ fields, expected }) => {
     expect(bytesToHex(attestationMessageHash(fields))).toBe(expected);
   });
 
-  it("encodes the 141-byte preimage in protocol order", () => {
+  it("encodes the 121-byte preimage in protocol order", () => {
     const preimage = concatBytes(
       MESSAGE_PREFIX,
       hexToBytes(VECTOR.value),
@@ -99,9 +110,10 @@ describe("attestationMessageHash", () => {
       u32be(VECTOR.registryVersion),
       Uint8Array.of(VECTOR.signaturesRequired),
       u64be(VECTOR.timestamp),
-      hexToBytes(VECTOR.signersBitmap),
+      hexToBytes(VECTOR.nodeBitmap),
+      u32be(VECTOR.providerKeyId),
     );
-    expect(preimage).toHaveLength(141);
+    expect(preimage).toHaveLength(121);
     expect(bytesToHex(keccak_256(preimage))).toBe(EXPECTED);
     expect(attestationMessageHash(VECTOR)).toEqual(keccak_256(preimage));
   });
@@ -111,7 +123,7 @@ describe("attestationMessageHash", () => {
       ...VECTOR,
       sourceId: hexToBytes(VECTOR.sourceId),
       value: hexToBytes(VECTOR.value),
-      signersBitmap: hexToBytes(VECTOR.signersBitmap),
+      nodeBitmap: hexToBytes(VECTOR.nodeBitmap),
       timestamp: BigInt(VECTOR.timestamp),
     });
     const with0x = attestationMessageHash({
@@ -129,7 +141,8 @@ describe("attestationMessageHash", () => {
       { ...VECTOR, sourceId: "ff" + VECTOR.sourceId.slice(2) },
       { ...VECTOR, registryVersion: 13 },
       { ...VECTOR, signaturesRequired: 6 },
-      { ...VECTOR, signersBitmap: "00".repeat(30) + "0fa9" },
+      { ...VECTOR, nodeBitmap: "0000000000000fa9" },
+      { ...VECTOR, providerKeyId: 1 },
       { ...VECTOR, value: "00" + VECTOR.value.slice(2) },
       { ...VECTOR, timestamp: VECTOR.timestamp + 1 },
     ];
@@ -141,7 +154,10 @@ describe("attestationMessageHash", () => {
   it("rejects wrong-length inputs", () => {
     expect(() => attestationMessageHash({ ...VECTOR, sourceId: "aa".repeat(31) })).toThrow();
     expect(() => attestationMessageHash({ ...VECTOR, value: "aa".repeat(33) })).toThrow();
-    expect(() => attestationMessageHash({ ...VECTOR, signersBitmap: "aa" })).toThrow();
+    expect(() => attestationMessageHash({ ...VECTOR, nodeBitmap: "aa" })).toThrow(/nodeBitmap/);
+    expect(() => attestationMessageHash({ ...VECTOR, nodeBitmap: "00".repeat(32) })).toThrow(/nodeBitmap/);
+    expect(() => attestationMessageHash({ ...VECTOR, providerKeyId: 2 ** 32 })).toThrow(/u32/);
+    expect(() => attestationMessageHash({ ...VECTOR, providerKeyId: -1 })).toThrow(/u32/);
     expect(() => attestationMessageHash({ ...VECTOR, signaturesRequired: 256 })).toThrow();
     expect(() => attestationMessageHash({ ...VECTOR, signaturesRequired: -1 })).toThrow();
     expect(() => attestationMessageHash({ ...VECTOR, signaturesRequired: 1.5 })).toThrow();
@@ -165,7 +181,8 @@ describe("attestationMessageHashFromAttestation", () => {
         signaturesRequired: VECTOR.signaturesRequired,
       },
       signature: {
-        signersBitmap: VECTOR.signersBitmap,
+        nodeBitmap: VECTOR.nodeBitmap,
+        providerKeyId: VECTOR.providerKeyId,
         s: "cc".repeat(32),
         commitmentAddr: "dd".repeat(20),
       },
