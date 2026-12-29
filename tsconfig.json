@@ -17,6 +17,6 @@
     "isolatedModules": true,
     "outDir": "dist"
   },
-  "include": ["src", "test", "idl"],
+  "include": ["src", "relayer", "test", "idl"],
   "exclude": ["node_modules", "dist"]
 }

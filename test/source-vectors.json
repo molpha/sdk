@@ -86,6 +86,12 @@
       "sourceId": "0x4a5144c1d173d3a5bf23f9d9af9dead76a4dc1ddb3dcca0c820ae6adecc7cf9f"
     },
     {
+      "name": "provenance-molpha-signer",
+      "input": "{\"v\":\"1\",\"provenance\":{\"provider\":\"0\"},\"inputs\":{\"registry\":{\"kind\":\"svm\",\"chain\":\"solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1\",\"commitment\":\"finalized\",\"maxAgeMs\":\"60000\",\"read\":{\"method\":\"account\",\"address\":\"9yzzbXkUdw3AN8cbkmQAhhc5dmjALhggXqk6kG8S2FBw\",\"dataSlice\":{\"offset\":\"12\",\"length\":\"32\"}},\"decode\":{\"format\":\"layout\",\"discriminator\":null,\"fields\":{\"root\":{\"offset\":\"12\",\"type\":\"bytes[32]\"}}}}},\"transform\":{\"ref\":\"registry.root\"},\"assert\":[],\"output\":{\"type\":\"bytes32\",\"decimals\":null},\"aggregation\":null}",
+      "canonical": "{\"aggregation\":null,\"assert\":[],\"inputs\":{\"registry\":{\"chain\":\"solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1\",\"commitment\":\"finalized\",\"decode\":{\"discriminator\":null,\"fields\":{\"root\":{\"offset\":\"12\",\"type\":\"bytes[32]\"}},\"format\":\"layout\"},\"kind\":\"svm\",\"maxAgeMs\":\"60000\",\"read\":{\"address\":\"9yzzbXkUdw3AN8cbkmQAhhc5dmjALhggXqk6kG8S2FBw\",\"dataSlice\":{\"length\":\"32\",\"offset\":\"12\"},\"method\":\"account\"}}},\"output\":{\"decimals\":null,\"type\":\"bytes32\"},\"provenance\":{\"provider\":\"0\"},\"transform\":{\"ref\":\"registry.root\"},\"v\":\"1\"}",
+      "sourceId": "0xe8cb72a14643751b08de98f06a557216a718f6dc6a761958054b15f82d6d64a1"
+    },
+    {
       "name": "provenance-exact-max-id",
       "input": "{\"v\":\"1\",\"provenance\":{\"provider\":\"4294967295\"},\"aggregation\":null,\"assert\":[],\n \"inputs\":{\"t\":{\"kind\":\"http\",\"read\":{\"method\":\"GET\",\"url\":\"https://x.example.com/t\",\"headers\":{},\"body\":null},\n   \"decode\":{\"format\":\"text\",\"fields\":{\"sig\":{\"regex\":\"sig=([0-9a-f]+)\"}}}}},\n \"transform\":{\"op\":\"hexBytes\",\"args\":[{\"ref\":\"t.sig\"}]},\"output\":{\"type\":\"keccak256\",\"decimals\":null}}",
       "canonical": "{\"aggregation\":null,\"assert\":[],\"inputs\":{\"t\":{\"decode\":{\"fields\":{\"sig\":{\"regex\":\"sig=([0-9a-f]+)\"}},\"format\":\"text\"},\"kind\":\"http\",\"read\":{\"body\":null,\"headers\":{},\"method\":\"GET\",\"url\":\"https://x.example.com/t\"}}},\"output\":{\"decimals\":null,\"type\":\"keccak256\"},\"provenance\":{\"provider\":\"4294967295\"},\"transform\":{\"args\":[{\"ref\":\"t.sig\"}],\"op\":\"hexBytes\"},\"v\":\"1\"}",
@@ -193,11 +199,6 @@
       "name": "provenance-provider-null",
       "input": "{\n  \"v\": \"1\", \"provenance\": {\"provider\": null},\n  \"inputs\": {\"px\": {\"kind\": \"http\",\n    \"read\": {\"method\": \"GET\", \"url\": \"https://api.example.com/v1/price?symbol=BTC\", \"headers\": {\"accept\": \"application/json\"}, \"body\": null},\n    \"decode\": {\"format\": \"json\", \"fields\": {\"price\": {\"path\": \"$.data.price\"}}}}},\n  \"transform\": {\"op\": \"rescale\", \"args\": [{\"op\": \"num\", \"args\": [{\"ref\": \"px.price\"}], \"mode\": \"dec\"}], \"scale\": \"8\", \"round\": \"halfEven\"},\n  \"assert\": [{\"op\": \"gt\", \"args\": [{\"ref\": \"$out\"}, {\"const\": \"0\"}]}],\n  \"output\": {\"type\": \"int256\", \"decimals\": \"8\"},\n  \"aggregation\": {\"mode\": \"tolerance\", \"rule\": \"median\", \"maxDeviationBps\": \"50\", \"maxAgeMs\": \"2000\"}\n}",
       "class": "type"
-    },
-    {
-      "name": "provenance-zero",
-      "input": "{\n  \"v\": \"1\", \"provenance\": {\"provider\": \"0\"},\n  \"inputs\": {\"px\": {\"kind\": \"http\",\n    \"read\": {\"method\": \"GET\", \"url\": \"https://api.example.com/v1/price?symbol=BTC\", \"headers\": {\"accept\": \"application/json\"}, \"body\": null},\n    \"decode\": {\"format\": \"json\", \"fields\": {\"price\": {\"path\": \"$.data.price\"}}}}},\n  \"transform\": {\"op\": \"rescale\", \"args\": [{\"op\": \"num\", \"args\": [{\"ref\": \"px.price\"}], \"mode\": \"dec\"}], \"scale\": \"8\", \"round\": \"halfEven\"},\n  \"assert\": [{\"op\": \"gt\", \"args\": [{\"ref\": \"$out\"}, {\"const\": \"0\"}]}],\n  \"output\": {\"type\": \"int256\", \"decimals\": \"8\"},\n  \"aggregation\": {\"mode\": \"tolerance\", \"rule\": \"median\", \"maxDeviationBps\": \"50\", \"maxAgeMs\": \"2000\"}\n}",
-      "class": "value"
     },
     {
       "name": "provenance-leading-zero",

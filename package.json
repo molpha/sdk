@@ -72,6 +72,8 @@
     "changeset:add-empty": "changeset add --empty",
     "version-packages": "changeset version",
     "e2e-demo": "tsx scripts/molpha-consumer-e2e-demo.ts",
+    "prerelay": "pnpm select-profile",
+    "relay": "tsx relayer/main.ts",
     "release": "pnpm build && changeset publish",
     "release:dev": "changeset version --snapshot dev && pnpm build && npm publish --tag dev"
   },
@@ -104,6 +106,7 @@
     "eslint-config-prettier": "^10.1.8",
     "globals": "^17.13.0",
     "prettier": "^3.9.10",
+    "starknet": "11.14.2",
     "tsup": "^9.0.0",
     "tsx": "^4.22.4",
     "typescript": "^5.7.3",

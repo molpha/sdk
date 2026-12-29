@@ -123,7 +123,8 @@ describe("builders", () => {
     expect(withProvenance.provenance).toEqual({ providerId: 7 });
     expect(defineSource(input).provenance).toBeNull();
     expect(withProvenance.canonical).toMatch(/"output":.*"provenance":\{"provider":"7"\}.*"transform":/);
-    expect(() => defineSource({ ...input, provenance: { provider: 0 } })).toThrow(/provenance\.provider/);
+    expect(defineSource({ ...input, provenance: { provider: 0 } }).provenance).toEqual({ providerId: 0 });
+    expect(() => defineSource({ ...input, provenance: { provider: -1 } })).toThrow(/provenance\.provider/);
     expect(() => defineSource({ ...input, provenance: { provider: 4294967296 } })).toThrow(/provenance\.provider/);
   });
 
