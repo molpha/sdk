@@ -3042,7 +3042,7 @@ export function analyzeSource(src: ParsedSource): SourceAnalysis {
   return out;
 }
 
-/** The optional provenance block: the registry provider whose signer may co-sign the source's rounds. */
+/** The optional provenance block: the registry provider whose signer may co-sign the source's rounds; 0 is the Molpha signer. */
 function checkProvenance(v: Json): { providerId: number } {
   if (v === null) val("provenance", "omit provenance instead of writing null");
   const m = exact(v, "provenance", ["provider"]);
@@ -3050,7 +3050,7 @@ function checkProvenance(v: Json): { providerId: number } {
     providerId: uintField(
       m.get("provider")!,
       "provenance.provider",
-      1,
+      0,
       4_294_967_295,
     ),
   };
